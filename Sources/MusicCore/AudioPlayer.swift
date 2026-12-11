@@ -138,9 +138,22 @@ public final class AudioPlayer {
     public func apply(_ value: EQSettings) {
         eqRamp?.cancel(); settings = value; settings.normalize()
         guard isPlaying else { EqualizerDSP.configure(equalizer, settings: settings); return }
-        let start = equalizer.bypass ? Array(repeating: Float(0), count: 10) : equalizer.bands.map(\.gain)
-        let preamp: Float = equalizer.bypass ? 0 : equalizer.globalGain
-        let target = settings.enabled ? settings.gains : Array(repeating: Float(0), count: 10)
+        if equalizer.bypass, settings.isTransparent {
+            EqualizerDSP.configure(equalizer, settings: settings)
+            return
+        }
+        let wasBypassed = equalizer.bypass
+        let start = wasBypassed ? Array(repeating: Float(0), count: EQSettings.frequencies.count) : equalizer.bands.map(\.gain)
+        let preamp: Float = wasBypassed ? 0 : equalizer.globalGain
+        if wasBypassed {
+            // The unit may still hold old band gains while bypassed. Start the
+            // ramp from silence, otherwise the first frames boost before the
+            // preamp catches up and can clip.
+            for band in equalizer.bands { band.gain = 0 }
+            equalizer.globalGain = 0
+        }
+        let target = settings.enabled ? settings.gains : Array(repeating: Float(0), count: EQSettings.frequencies.count)
+        let targetPreamp = settings.effectivePreamp
         equalizer.bypass = false
         eqRamp = Task { [weak self] in
             for step in 1...15 {
@@ -148,9 +161,9 @@ public final class AudioPlayer {
                 guard let self else { return }
                 let fraction = Float(step) / 15
                 for (index, band) in self.equalizer.bands.enumerated() { band.gain = start[index] + (target[index] - start[index]) * fraction }
-                self.equalizer.globalGain = preamp + (self.settings.effectivePreamp - preamp) * fraction
+                self.equalizer.globalGain = preamp + (targetPreamp - preamp) * fraction
             }
-            guard let self else { return }; self.equalizer.bypass = !self.settings.enabled
+            guard let self else { return }; self.equalizer.bypass = self.settings.isTransparent
         }
     }
     private func makeDeck(_ track: Track, index: Int, seconds: Double, gain: Float) throws -> Deck {

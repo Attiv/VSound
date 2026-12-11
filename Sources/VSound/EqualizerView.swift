@@ -71,13 +71,17 @@ struct EqualizerView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("自动预留增益空间", isOn: $model.equalizer.autoHeadroom)
                         .font(.system(size: 11)).onChange(of: model.equalizer.autoHeadroom) { _, _ in model.updateEQ() }
-                    Text("降低 EQ 提升带来的削波风险；开启音效后音量可能变小。")
+                    Text("按实际频响峰值预留，而不是把各频段提升相加；开启音效后音量可能略微变小。")
                         .font(.system(size: 10)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 5) {
                     Text("前级 \(String(format: "%.1f", model.equalizer.effectivePreamp)) dB")
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                    if model.equalizer.autoHeadroom {
+                        Text("频响峰值 \(String(format: "+%.1f", model.equalizer.maximumBoost)) dB")
+                            .font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.muted.opacity(0.65))
+                    }
                     if !model.equalizer.autoHeadroom {
                         Slider(value: Binding(get: { Double(model.equalizer.preamp) }, set: {
                             model.equalizer.preamp = Float($0); model.updateEQ()

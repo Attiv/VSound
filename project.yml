@@ -37,8 +37,8 @@ targets:
         CFBundleDisplayName: 维音
         CFBundleName: 维音
         CFBundleDevelopmentRegion: zh-Hans
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "3"
         CFBundleDocumentTypes:
           - CFBundleTypeName: 音频文件
             CFBundleTypeRole: Viewer

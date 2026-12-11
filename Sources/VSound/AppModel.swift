@@ -425,7 +425,8 @@ final class AppModel {
     func removeFromQueue(_ id: String) { queue.removeUpcoming(id); syncUpcoming(); scheduleSave() }
 
     func choosePreset(id: String, gains: [Float]) {
-        equalizer.presetID = id; equalizer.gains = gains; equalizer.enabled = true
+        equalizer.presetID = id; equalizer.gains = gains
+        equalizer.enabled = id != "flat"
         updateEQ()
     }
     func setBand(_ index: Int, gain: Float) {
