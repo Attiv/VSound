@@ -6,6 +6,65 @@
 	<string>zh-Hans</string>
 	<key>CFBundleDisplayName</key>
 	<string>维音</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>mp3</string>
+				<string>mp2</string>
+				<string>m4a</string>
+				<string>m4b</string>
+				<string>m4r</string>
+				<string>aac</string>
+				<string>flac</string>
+				<string>alac</string>
+				<string>wav</string>
+				<string>wave</string>
+				<string>bw64</string>
+				<string>rf64</string>
+				<string>w64</string>
+				<string>aiff</string>
+				<string>aif</string>
+				<string>aifc</string>
+				<string>caf</string>
+				<string>au</string>
+				<string>snd</string>
+				<string>ac3</string>
+				<string>eac3</string>
+				<string>ec3</string>
+				<string>ogg</string>
+				<string>oga</string>
+				<string>opus</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>音频文件</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.mp3</string>
+				<string>public.mp2</string>
+				<string>com.apple.m4a-audio</string>
+				<string>public.mpeg-4-audio</string>
+				<string>com.apple.protected-mpeg-4-audio-b</string>
+				<string>com.apple.mpeg-4-ringtone</string>
+				<string>public.aac-audio</string>
+				<string>org.xiph.flac</string>
+				<string>com.microsoft.waveform-audio</string>
+				<string>com.sony.wave64</string>
+				<string>public.aiff-audio</string>
+				<string>public.aifc-audio</string>
+				<string>com.apple.coreaudio-format</string>
+				<string>public.au-audio</string>
+				<string>public.ac3-audio</string>
+				<string>public.enhanced-ac3-audio</string>
+				<string>org.xiph.ogg-audio</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

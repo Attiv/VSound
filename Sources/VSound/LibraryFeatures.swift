@@ -70,14 +70,16 @@ extension AppModel {
     }
     func syncUpcoming() {
         var following = queue
-        let track = following.next(automatic: true).flatMap { id in tracks.first { $0.id == id } }
+        let track = following.next(automatic: true).flatMap { self.track(for: $0) }
         preparedQueue = track == nil ? nil : following
         player.setUpcoming(track, mode: preferences.transition, seconds: preferences.crossfadeSeconds, gain: track.map(loudnessGain) ?? 0)
     }
     func didStartCurrent() {
         guard let track = currentTrack else { return }
-        recentIDs.removeAll { $0 == track.id }; recentIDs.insert(track.id, at: 0)
-        recentIDs = Array(recentIDs.prefix(200))
+        if tracks.contains(where: { $0.id == track.id }) {
+            recentIDs.removeAll { $0 == track.id }; recentIDs.insert(track.id, at: 0)
+            recentIDs = Array(recentIDs.prefix(200))
+        }
         lyrics.load(track, online: onlineLyrics)
         scheduleSave()
     }

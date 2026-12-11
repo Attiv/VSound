@@ -156,7 +156,7 @@ final class RemoteControl {
     func update() {
         guard let model else { return }
         let center = MPRemoteCommandCenter.shared()
-        let available = !model.tracks.isEmpty
+        let available = model.hasPlayableTracks
         center.playCommand.isEnabled = available
         center.pauseCommand.isEnabled = model.player.isPlaying
         center.togglePlayPauseCommand.isEnabled = available

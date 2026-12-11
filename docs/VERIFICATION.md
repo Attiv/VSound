@@ -51,6 +51,17 @@ Performed on the rebuilt, signed, sandboxed Release app. Existing user library e
 - Open the system folder picker through the synced-folder entry and cancel without importing or modifying the user's library.
 - Save cloud-window and settings screenshots in ignored `artifacts/cloud-browser.png` and `artifacts/cloud-settings.png`.
 
+## Finder “Open With” and expanded formats
+
+Checked on 2026-12-11 with macOS 27.2.1, Xcode 27.2 and the Release app.
+
+- `swift test`: 58 XCTest cases passed. New cases cover supported-extension filtering, single-file track reading, and FLAC Vorbis-comment/PICTURE parsing.
+- `AVAudioFile` successfully opened generated FLAC (16-bit and 24-bit), ALAC, AAC/M4A/M4B, MP3, MP2, WAV, AIFF/AIFC, CAF, AU, OGG Vorbis, OGG Opus, AC3 and Wave64 files. WMA and WavPack files were rejected; they remain outside the support list.
+- The signed, sandboxed Release app declares `CFBundleDocumentTypes` for audio UTIs. `NSWorkspace.urlsForApplications(toOpen:)` lists `/Applications/VSound.app` for FLAC, OGG/Opus, AIFF, M4B, W64 and AC-3 files; it is not offered for `.wma` or video `.mp4`.
+- Opening a FLAC and two OGG files through Launch Services while the app was running replaced the queue and played them in order. The saved queue/current ID matched the opened files and the playback position advanced.
+- A FLAC with Vorbis comments (`TITLE`, `ARTIST`, `ALBUM`) and an embedded PICTURE block was opened through the app. The title/artist/album were read by the same scanner path and the embedded cover was written to the Artwork cache. The test temporarily changed the user's saved queue/position; the original `library.json` was restored and the generated artwork removed after the check.
+- The old `/Applications/VSound.app` was backed up to `build/VSound-1.1.0-before-open-with.app` before installing the rebuilt app. Redundant Launch Services registrations for `build/VSound.app` and the DerivedData product were removed so Finder shows one “维音” entry.
+
 ## Not validated
 
 - Real Google Drive / Dropbox account authorization, provider review/production configuration, live remote-file downloading, and credential persistence/refresh through Keychain with real tokens. Maintainer-owned OAuth application IDs are not configured in this build; mock API and local callback tests do not substitute for that account-level acceptance check.

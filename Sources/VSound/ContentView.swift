@@ -65,7 +65,7 @@ struct ContentView: View {
                     }
                     if let url { urls.append(url) }
                 }
-                model.importFolders(urls)
+                model.open(urls)
             }
             return !providers.isEmpty
         }
@@ -179,7 +179,7 @@ struct LibraryContent: View {
         VStack(alignment: .leading, spacing: 0) {
             heading(tracks)
             if model.selectedPlaylistID != nil { PlaylistTracksView(tracks: tracks) }
-            else if model.tracks.isEmpty { WelcomeView() }
+            else if model.tracks.isEmpty && model.openedTracks.isEmpty { WelcomeView() }
             else if tracks.isEmpty {
                 ContentUnavailableView(model.search.isEmpty ? "这里还很安静" : "没有找到歌曲",
                                        systemImage: model.search.isEmpty ? model.page.symbol : "magnifyingglass",
@@ -283,9 +283,9 @@ struct WelcomeView: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineSpacing(6).padding(.top, 12)
             Button(action: model.chooseFolders) { Label("选择音乐文件夹", systemImage: "folder.badge.plus").font(.system(size: 13, weight: .semibold)) }
                 .buttonStyle(QuietButtonStyle(prominent: true)).disabled(model.isImporting).padding(.top, 24)
-            Text("或将文件夹拖到窗口中").font(.system(size: 10)).foregroundStyle(Theme.muted.opacity(0.8)).padding(.top, 12)
+            Text("或将音乐文件、文件夹拖到窗口中，也可以在访达中右键选择“打开方式 → 维音”").font(.system(size: 10)).foregroundStyle(Theme.muted.opacity(0.8)).padding(.top, 12)
             HStack(spacing: 9) {
-                ForEach(["FLAC", "ALAC", "MP3", "AAC", "WAV"], id: \.self) { format in
+                ForEach(["FLAC", "ALAC", "WAV", "AIFF", "CAF", "OGG", "Opus", "MP3", "AAC"], id: \.self) { format in
                     Text(format).font(.system(size: 8, weight: .medium, design: .monospaced)).tracking(0.6)
                         .foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 4)
                         .overlay(Capsule().strokeBorder(Theme.line))

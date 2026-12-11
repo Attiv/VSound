@@ -42,6 +42,7 @@
 		A9C553D74020B42E83D1F976 /* DesktopLyrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBEE91A15BC91B1554AC9B1A /* DesktopLyrics.swift */; };
 		B2BF8F921BB5AB917ABCFDFA /* SystemIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3ADE8F5FDCF47AD562F056 /* SystemIntegration.swift */; };
 		BC36AD06BEBF5204AC49A028 /* Playlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = E679DF693D00B69772783675 /* Playlist.swift */; };
+		CD428F467832C58825FE577F /* FLACMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 233E9C14E21CBC713EA5A597 /* FLACMetadata.swift */; };
 		CE8A08529F5C9E55550780C6 /* CloudMusicImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F002B6996A1F19CB9F0FF31 /* CloudMusicImporter.swift */; };
 		D3752FBCDCEACF6841A831AE /* LyricSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728D26AD2D82D3A4FD31B104 /* LyricSources.swift */; };
 		E0D0CC7C0D43AFB485FDCC93 /* CloudOAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73C9ACDBAD1254A68AB9C666 /* CloudOAuth.swift */; };
@@ -63,6 +64,7 @@
 /* Begin PBXFileReference section */
 		0B25D13B74207D5E5B786D74 /* OutputDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputDevices.swift; sourceTree = "<group>"; };
 		0D67E3F1F8B8220707B63949 /* EqualizerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerView.swift; sourceTree = "<group>"; };
+		233E9C14E21CBC713EA5A597 /* FLACMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FLACMetadata.swift; sourceTree = "<group>"; };
 		2838EA9265E55E3ED5511F8D /* PCMStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCMStream.swift; sourceTree = "<group>"; };
 		33BC89476C9ED2DCBF4760E0 /* Equalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equalizer.swift; sourceTree = "<group>"; };
 		37A550684DFE30A6038EDE60 /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
@@ -164,6 +166,7 @@
 				73C9ACDBAD1254A68AB9C666 /* CloudOAuth.swift */,
 				6DA85A63C6A2D84252338834 /* CloudOAuthReceiver.swift */,
 				33BC89476C9ED2DCBF4760E0 /* Equalizer.swift */,
+				233E9C14E21CBC713EA5A597 /* FLACMetadata.swift */,
 				A1A534D73354937CDE729517 /* LibraryScanner.swift */,
 				5EC89BCECCD5BB3283410184 /* LibraryWatcher.swift */,
 				D8269E20650D01B840D3BBD8 /* Loudness.swift */,
@@ -246,7 +249,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					81DE7E0F79028AEE71F7704F = {
 						DevelopmentTeam = "";
@@ -327,6 +330,7 @@
 				E0D0CC7C0D43AFB485FDCC93 /* CloudOAuth.swift in Sources */,
 				18F4ACC29E7946B39E6AB3D2 /* CloudOAuthReceiver.swift in Sources */,
 				A4725A6723CE7739F71C4B32 /* Equalizer.swift in Sources */,
+				CD428F467832C58825FE577F /* FLACMetadata.swift in Sources */,
 				0C078A3C0F670687A8D3D54F /* LibraryScanner.swift in Sources */,
 				1927B3BC0A4136A5E95A8C56 /* LibraryWatcher.swift in Sources */,
 				5B4B3F240E0DABBA4FC04937 /* Loudness.swift in Sources */,

@@ -59,6 +59,7 @@ struct MusicCommands: Commands {
         }
         CommandGroup(after: .newItem) {
             Button("添加音乐文件夹…", action: model.chooseFolders).keyboardShortcut("o")
+            Button("打开音乐文件…", action: model.chooseFiles).keyboardShortcut("o", modifiers: [.command, .shift])
             Button("新建歌单…", action: model.createPlaylist).keyboardShortcut("n")
             Button("导入 M3U 歌单…", action: model.importPlaylist)
             Button("重新扫描曲库", action: model.refreshLibrary).keyboardShortcut("r")
@@ -66,7 +67,7 @@ struct MusicCommands: Commands {
         }
         CommandMenu("播放") {
             Button(model.player.isPlaying ? "暂停" : "播放", action: model.togglePlayback)
-                .keyboardShortcut(.space, modifiers: []).disabled(model.tracks.isEmpty)
+                .keyboardShortcut(.space, modifiers: []).disabled(!model.hasPlayableTracks)
             Button("下一首") { model.next() }.keyboardShortcut(.rightArrow).disabled(model.currentTrack == nil)
             Button("上一首", action: model.previous).keyboardShortcut(.leftArrow).disabled(model.currentTrack == nil)
             Divider()

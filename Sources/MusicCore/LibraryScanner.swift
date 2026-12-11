@@ -9,11 +9,42 @@ public struct ScanResult: Sendable {
     public var skipped: [String]
 }
 
+public enum MusicFileError: LocalizedError, Sendable {
+    case unsupportedFormat(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedFormat(let format):
+            format.isEmpty ? "这个文件没有可识别的音频格式。" : "暂不支持 .\(format) 格式。"
+        }
+    }
+}
+
 public actor LibraryScanner {
-    public static let extensions: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "alac", "caf"]
+    /// Extensions the scanner will try. Actual playback still depends on whether
+    /// the installed macOS Core Audio decoder can open the file.
+    public static let extensions: Set<String> = [
+        "mp3", "mp2", "m4a", "m4b", "m4r", "aac", "flac", "alac",
+        "wav", "wave", "bw64", "rf64", "w64",
+        "aiff", "aif", "aifc", "caf", "au", "snd",
+        "ac3", "eac3", "ec3", "ogg", "oga", "opus"
+    ]
+
+    public static func isSupported(_ url: URL) -> Bool {
+        extensions.contains(url.pathExtension.lowercased())
+    }
+
     private let artworkDirectory: URL
 
     public init(artworkDirectory: URL) { self.artworkDirectory = artworkDirectory }
+
+    /// Reads a single file opened from Finder, a drop, or the Open panel.
+    public func track(at url: URL, folderID: UUID) async throws -> Track {
+        let format = url.pathExtension.lowercased()
+        guard Self.extensions.contains(format) else { throw MusicFileError.unsupportedFormat(format) }
+        let values = try url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        return try await readTrack(url, folderID: folderID, values: values)
+    }
 
     public func scan(_ folder: LibraryFolder, existing: [Track],
                      progress: @Sendable (Int) async -> Void) async throws -> ScanResult {
@@ -31,7 +62,7 @@ public actor LibraryScanner {
         var tracks: [Track] = [], skipped: [String] = []
         while let url = iterator.nextObject() as? URL {
             try Task.checkCancellation()
-            guard Self.extensions.contains(url.pathExtension.lowercased()) else { continue }
+            guard Self.isSupported(url) else { continue }
             do {
                 let values = try url.resourceValues(forKeys: Set(keys))
                 guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
@@ -56,24 +87,33 @@ public actor LibraryScanner {
         let rate = audio.processingFormat.sampleRate
         guard rate.isFinite, rate > 0, audio.length > 0 else { throw CocoaError(.fileReadCorruptFile) }
         let asset = AVURLAsset(url: url)
-        let metadata = (try? await asset.load(.commonMetadata)) ?? []
-        var title: String?, artist: String?, album: String?, artworkPath: String?
+        let metadata = (try? await asset.load(.metadata)) ?? []
+        let flac = FLACMetadataReader.read(from: url)
+        var title = flac?.title, artist = flac?.artist, album = flac?.album, artworkPath: String?
         for item in metadata {
-            if item.commonKey == .commonKeyTitle { title = try? await item.load(.stringValue) }
-            else if item.commonKey == .commonKeyArtist { artist = try? await item.load(.stringValue) }
-            else if item.commonKey == .commonKeyAlbumName { album = try? await item.load(.stringValue) }
-            else if item.commonKey == .commonKeyArtwork, let data = try? await item.load(.dataValue) {
+            if item.commonKey == .commonKeyTitle, title == nil,
+               let value = try? await item.load(.stringValue) { title = value }
+            else if item.commonKey == .commonKeyArtist, artist == nil,
+                    let value = try? await item.load(.stringValue) { artist = value }
+            else if item.commonKey == .commonKeyAlbumName, album == nil,
+                    let value = try? await item.load(.stringValue) { album = value }
+            else if item.commonKey == .commonKeyArtwork, artworkPath == nil,
+                    let data = try? await item.load(.dataValue) {
                 artworkPath = try? saveArtwork(data)
             }
         }
-        var trackNumber = 0
-        for item in (try? await asset.load(.metadata)) ?? [] {
+        if artworkPath == nil, let picture = flac?.picture { artworkPath = try? saveArtwork(picture) }
+        var trackNumber = flac?.trackNumber ?? 0
+        for item in metadata where trackNumber == 0 {
             if item.identifier == .id3MetadataTrackNumber,
                let value = try? await item.load(.stringValue) {
                 trackNumber = Int(value.split(separator: "/").first.map(String.init) ?? "") ?? 0
             } else if item.identifier == .iTunesMetadataTrackNumber,
                       let data = try? await item.load(.dataValue), data.count >= 4 {
                 trackNumber = Int(data[2]) * 256 + Int(data[3])
+            } else if item.identifier?.rawValue == "vorb/TRACKNUMBER",
+                      let value = try? await item.load(.stringValue) {
+                trackNumber = Int(value.split(separator: "/").first.map(String.init) ?? "") ?? 0
             }
         }
         if artworkPath == nil {

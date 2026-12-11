@@ -138,8 +138,7 @@ private struct SyncedLyrics: View {
 struct QueuePane: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let lookup = Dictionary(model.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let upcoming = model.queue.upcomingIDs.compactMap { lookup[$0] }
+        let upcoming = model.queue.upcomingIDs.compactMap { model.track(for: $0) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 6) {
                 if let current = model.currentTrack {
@@ -160,7 +159,7 @@ struct QueuePane: View {
     }
     private func queueRow(_ track: Track, current: Bool) -> some View {
         Button {
-            let queueTracks = model.queue.trackIDs.compactMap { id in model.tracks.first { $0.id == id } }
+            let queueTracks = model.queue.trackIDs.compactMap { model.track(for: $0) }
             model.play(track, in: queueTracks)
         } label: {
             HStack(spacing: 10) {

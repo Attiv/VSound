@@ -159,6 +159,85 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(again.tracks, result.tracks)
     }
 
+    func testScannerRecognizesFlacAndModernContainers() {
+        for name in ["song.flac", "song.FLAC", "song.alac", "song.wav", "song.aiff", "song.caf",
+                     "song.ogg", "song.oga", "song.opus", "song.m4a", "song.m4b"] {
+            XCTAssertTrue(LibraryScanner.isSupported(URL(fileURLWithPath: "/tmp/\(name)")), name)
+        }
+        for name in ["movie.mp4", "song.ape", "song.wma", "song.dsf", "notes.txt"] {
+            XCTAssertFalse(LibraryScanner.isSupported(URL(fileURLWithPath: "/tmp/\(name)")), name)
+        }
+    }
+
+    func testSingleFileTrackReadsMetadata() async throws {
+        let file = directory.appendingPathComponent("Artist - Song.wav")
+        try makeTone(at: file, seconds: 0.5)
+        let scanner = LibraryScanner(artworkDirectory: directory.appendingPathComponent("Artwork"))
+        let folderID = UUID()
+        let track = try await scanner.track(at: file, folderID: folderID)
+        XCTAssertEqual(track.folderID, folderID)
+        XCTAssertEqual(track.title, "Song")
+        XCTAssertEqual(track.artist, "Artist")
+        XCTAssertEqual(track.duration, 0.5, accuracy: 0.01)
+    }
+
+    func testFLACMetadataReadsCommentsAndPicture() throws {
+        var data = Data("fLaC".utf8)
+        data.append(contentsOf: [0x00, 0x00, 0x00, 34])
+        data.append(Data(repeating: 0, count: 34))
+
+        let comments = ["TITLE=夜曲", "ARTIST=周杰伦", "ALBUM=十一月的萧邦", "TRACKNUMBER=3/10"]
+        var commentBlock = Data()
+        let vendor = Data("VSound".utf8)
+        appendLittleEndian(UInt32(vendor.count), to: &commentBlock)
+        commentBlock.append(vendor)
+        appendLittleEndian(UInt32(comments.count), to: &commentBlock)
+        for comment in comments {
+            let bytes = Data(comment.utf8)
+            appendLittleEndian(UInt32(bytes.count), to: &commentBlock)
+            commentBlock.append(bytes)
+        }
+        data.append(blockHeader(type: 4, count: commentBlock.count, last: false))
+        data.append(commentBlock)
+
+        let picture = Data([0x01, 0x02, 0x03, 0x04])
+        var pictureBlock = Data()
+        appendBigEndian(3, to: &pictureBlock)
+        let mime = Data("image/jpeg".utf8)
+        appendBigEndian(UInt32(mime.count), to: &pictureBlock)
+        pictureBlock.append(mime)
+        appendBigEndian(0, to: &pictureBlock)
+        for value in [1, 1, 24, 0] { appendBigEndian(UInt32(value), to: &pictureBlock) }
+        appendBigEndian(UInt32(picture.count), to: &pictureBlock)
+        pictureBlock.append(picture)
+        data.append(blockHeader(type: 6, count: pictureBlock.count, last: true))
+        data.append(pictureBlock)
+
+        let file = directory.appendingPathComponent("tagged.flac")
+        try data.write(to: file)
+        let metadata = try XCTUnwrap(FLACMetadataReader.read(from: file))
+        XCTAssertEqual(metadata.title, "夜曲")
+        XCTAssertEqual(metadata.artist, "周杰伦")
+        XCTAssertEqual(metadata.album, "十一月的萧邦")
+        XCTAssertEqual(metadata.trackNumber, 3)
+        XCTAssertEqual(metadata.picture, picture)
+    }
+
+    private func appendLittleEndian(_ value: UInt32, to data: inout Data) {
+        data.append(contentsOf: [UInt8(value & 0xff), UInt8((value >> 8) & 0xff),
+                                 UInt8((value >> 16) & 0xff), UInt8((value >> 24) & 0xff)])
+    }
+
+    private func appendBigEndian(_ value: UInt32, to data: inout Data) {
+        data.append(contentsOf: [UInt8((value >> 24) & 0xff), UInt8((value >> 16) & 0xff),
+                                 UInt8((value >> 8) & 0xff), UInt8(value & 0xff)])
+    }
+
+    private func blockHeader(type: UInt8, count: Int, last: Bool) -> Data {
+        Data([(last ? 0x80 : 0) | type, UInt8((count >> 16) & 0xff),
+              UInt8((count >> 8) & 0xff), UInt8(count & 0xff)])
+    }
+
     func testSearchMatchesAllTermsAcrossFields() {
         let track = Track(url: directory.appendingPathComponent("song.flac"), folderID: UUID(), title: "夜曲", artist: "周杰伦", album: "十一月的萧邦")
         XCTAssertTrue(track.matches("周杰伦 夜曲"))

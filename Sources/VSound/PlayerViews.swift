@@ -53,7 +53,7 @@ struct PlaybackControls: View {
                     .foregroundStyle(Theme.sidebar)
                     .frame(width: compact ? 34 : 40, height: compact ? 34 : 40)
                     .background(Theme.accent, in: Circle())
-            }.buttonStyle(.plain).disabled(model.tracks.isEmpty)
+            }.buttonStyle(.plain).disabled(!model.hasPlayableTracks)
                 .help(model.player.isPlaying ? "暂停 · Space" : "播放 · Space")
                 .accessibilityLabel(model.player.isPlaying ? "暂停" : "播放")
             IconButton(symbol: "forward.end.fill", label: "下一首", size: compact ? 14 : 17) { model.next() }

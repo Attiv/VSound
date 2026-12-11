@@ -17,7 +17,12 @@ enum LibraryPage: String, CaseIterable, Identifiable {
 
 @MainActor @Observable
 final class AppModel {
+    static let openedFolderID = UUID()
     var tracks: [Track] = []
+    /// Files opened from Finder or dropped onto the app that are not part of a
+    /// scanned folder. They play for this session but are not written to the
+    /// library, so a later launch never shows an unreadable ghost entry.
+    var openedTracks: [Track] = []
     var folders: [LibraryFolder] = []
     var favorites: Set<String> = []
     var recentIDs: [String] = []
@@ -70,6 +75,7 @@ final class AppModel {
     @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var saveTimer: Timer?
     @ObservationIgnored private var scopedURLs: [UUID: URL] = [:]
+    @ObservationIgnored private var openedScopedURLs: [String: URL] = [:]
     @ObservationIgnored private var canSave = true
     @ObservationIgnored private var remote: RemoteControl?
 
@@ -90,7 +96,7 @@ final class AppModel {
             loudnessRecords = state.loudnessRecords ?? [:]
             lyrics.sources = preferences.lyricSources
             restoreFolderAccess()
-            queue.retain(Set(tracks.map(\.id)))
+            queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)))
             if let track = currentTrack, FileManager.default.fileExists(atPath: track.url.path) {
                 try? player.load(track, at: state.position, autoplay: false, gain: loudnessGain(track))
                 lyrics.load(track, online: onlineLyrics)
@@ -126,7 +132,7 @@ final class AppModel {
                 self.scheduleSave(); self.remote?.update()
             }
         }
-        AppDelegate.model = self
+        AppDelegate.attach(self)
         cloud.onImport = { [weak self] result in
             guard let self else { throw CancellationError() }
             try await self.importCloudFolder(result)
@@ -136,7 +142,12 @@ final class AppModel {
 
     deinit { saveTimer?.invalidate() }
 
-    var currentTrack: Track? { queue.currentID.flatMap { id in tracks.first { $0.id == id } } }
+    var currentTrack: Track? { queue.currentID.flatMap(track(for:)) }
+    func track(for id: String) -> Track? {
+        tracks.first { $0.id == id } ?? openedTracks.first { $0.id == id }
+    }
+    var hasPlayableTracks: Bool { !tracks.isEmpty || !openedTracks.isEmpty }
+
     var currentPresetName: String {
         EQPreset.builtIn.first { $0.id == equalizer.presetID }?.name
             ?? customPresets.first { $0.id == equalizer.presetID }?.name ?? "自定义"
@@ -144,6 +155,10 @@ final class AppModel {
     var folderTitle: String? { folders.first { $0.id == selectedFolderID }?.name }
     var visibleTracks: [Track] {
         var result = tracks
+        if page == .songs, selectedFolderID == nil, selectedPlaylistID == nil {
+            let known = Set(tracks.map(\.id))
+            result += openedTracks.filter { !known.contains($0.id) }
+        }
         if let playlist = selectedPlaylist {
             let lookup = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             result = playlist.trackIDs.compactMap { lookup[$0] }
@@ -151,7 +166,7 @@ final class AppModel {
             result = result.filter { Self.isInside($0.url, folder: folder.url) }
         } else if page == .favorites { result = result.filter { favorites.contains($0.id) } }
         else if page == .recent {
-            let lookup = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let lookup = Dictionary((tracks + openedTracks).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             result = recentIDs.compactMap { lookup[$0] }
         }
         if let selectedGroup {
@@ -177,6 +192,72 @@ final class AppModel {
         panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK else { return }
         importFolders(panel.urls)
+    }
+
+    func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.title = "打开音乐文件"; panel.prompt = "播放"
+        panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.audio]
+        guard panel.runModal() == .OK else { return }
+        openFiles(panel.urls)
+    }
+
+    /// Handles Finder “打开方式”, Dock drops, and files dropped onto the window.
+    /// Folders keep the existing library-import behaviour; individual audio
+    /// files become a session queue so they can start playing immediately.
+    func open(_ urls: [URL]) {
+        var directories: [URL] = [], files: [URL] = [], unsupported: [String] = []
+        for url in urls {
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { directories.append(url) }
+            else if LibraryScanner.isSupported(url) { files.append(url) }
+            else { unsupported.append(url.lastPathComponent) }
+        }
+        if !directories.isEmpty { importFolders(directories) }
+        if !files.isEmpty { openFiles(files) }
+        if files.isEmpty, directories.isEmpty, !unsupported.isEmpty {
+            error = "暂不支持这些文件格式：\n" + unsupported.prefix(6).joined(separator: "\n")
+                + "\n\n可尝试转换为 FLAC、ALAC、WAV、AIFF、MP3 或 AAC。"
+        } else if !unsupported.isEmpty {
+            error = "以下文件格式暂不支持：\n" + unsupported.prefix(6).joined(separator: "\n")
+        }
+    }
+
+    func openFiles(_ urls: [URL]) {
+        var seen = Set<String>()
+        let unique = urls.filter { seen.insert($0.standardizedFileURL.absoluteString).inserted }
+        guard !unique.isEmpty else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            var resolved: [Track] = [], failures: [String] = []
+            for url in unique {
+                let id = url.standardizedFileURL.absoluteString
+                if let library = self.tracks.first(where: { $0.id == id }) { resolved.append(library); continue }
+                if let existing = self.openedTracks.first(where: { $0.id == id }) { resolved.append(existing); continue }
+                if self.openedScopedURLs[id] == nil, url.startAccessingSecurityScopedResource() {
+                    self.openedScopedURLs[id] = url
+                }
+                do { resolved.append(try await self.scanner.track(at: url, folderID: Self.openedFolderID)) }
+                catch { failures.append("\(url.lastPathComponent)：\(error.localizedDescription)") }
+            }
+            for track in resolved where !self.tracks.contains(where: { $0.id == track.id }) {
+                if let index = self.openedTracks.firstIndex(where: { $0.id == track.id }) { self.openedTracks[index] = track }
+                else { self.openedTracks.append(track) }
+            }
+            guard let first = resolved.first else {
+                self.error = "无法播放打开的文件。\n\n" + failures.prefix(6).joined(separator: "\n")
+                return
+            }
+            self.queue.start(first.id, in: resolved.map(\.id))
+            self.loadCurrent()
+            if failures.isEmpty {
+                self.notice = resolved.count == 1 ? "已打开「\(first.title)」。" : "已打开 \(resolved.count) 个文件。"
+            } else {
+                self.notice = "正在播放 \(resolved.count) 个文件。"
+                self.error = "有 \(failures.count) 个文件无法读取：\n\n" + failures.prefix(6).joined(separator: "\n")
+            }
+            self.remote?.update()
+        }
     }
 
     func importFolders(_ urls: [URL], refreshing: Bool = false) {
@@ -244,7 +325,7 @@ final class AppModel {
         tracks.append(contentsOf: fresh)
         if let index = folders.firstIndex(where: { $0.id == folder.id }) { folders[index] = folder }
         else { folders.append(folder) }
-        queue.retain(Set(tracks.map(\.id)))
+        queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)))
         syncUpcoming()
         if queue.currentID == nil, player.loadedID != nil { player.stop(); lyrics.clear() }
         return (fresh.count, result.skipped)
@@ -279,7 +360,7 @@ final class AppModel {
         }
         if let url = scopedURLs.removeValue(forKey: folder.id) { url.stopAccessingSecurityScopedResource() }
         unavailableFolders.remove(folder.id)
-        queue.retain(Set(tracks.map(\.id)))
+        queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)))
         syncUpcoming(); configureWatcher()
         if queue.currentID == nil { player.stop(); lyrics.clear() }
         if selectedFolderID == folder.id { navigate(.songs) }
@@ -306,7 +387,7 @@ final class AppModel {
         else if player.loadedID != nil {
             do { try player.play() } catch { self.error = error.localizedDescription }
         } else if currentTrack != nil { loadCurrent() }
-        else if let first = visibleTracks.first { play(first) }
+        else if let first = visibleTracks.first ?? openedTracks.first { play(first) }
     }
 
     func next(automatic: Bool = false) {
@@ -450,14 +531,46 @@ final class AppModel {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var model: AppModel?
+    private static var pendingOpenURLs: [URL] = []
+
+    static func attach(_ model: AppModel) {
+        self.model = model
+        let urls = pendingOpenURLs
+        pendingOpenURLs = []
+        if !urls.isEmpty { Task { @MainActor in model.open(urls) } }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { Self.model?.persist(synchronously: true) }
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            if let window = sender.windows.first(where: { $0.identifier?.rawValue == "main" || $0.title == "维音" }) {
-                window.makeKeyAndOrderFront(nil)
-            } else { sender.windows.first?.makeKeyAndOrderFront(nil) }
-        }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Self.receive(urls)
+        showMainWindow()
+    }
+
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+        Self.receive([URL(fileURLWithPath: filename)])
+        showMainWindow()
         return true
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showMainWindow() }
+        return true
+    }
+
+    private static func receive(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if let model { model.open(urls) }
+        else { pendingOpenURLs.append(contentsOf: urls) }
+    }
+
+    private func showMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" || $0.title == "维音" }) {
+            window.makeKeyAndOrderFront(nil)
+        } else if let window = NSApp.windows.first {
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 }

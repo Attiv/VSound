@@ -39,6 +39,54 @@ targets:
         CFBundleDevelopmentRegion: zh-Hans
         CFBundleShortVersionString: "1.1.0"
         CFBundleVersion: "2"
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: 音频文件
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.mp3
+              - public.mp2
+              - com.apple.m4a-audio
+              - public.mpeg-4-audio
+              - com.apple.protected-mpeg-4-audio-b
+              - com.apple.mpeg-4-ringtone
+              - public.aac-audio
+              - org.xiph.flac
+              - com.microsoft.waveform-audio
+              - com.sony.wave64
+              - public.aiff-audio
+              - public.aifc-audio
+              - com.apple.coreaudio-format
+              - public.au-audio
+              - public.ac3-audio
+              - public.enhanced-ac3-audio
+              - org.xiph.ogg-audio
+            CFBundleTypeExtensions:
+              - mp3
+              - mp2
+              - m4a
+              - m4b
+              - m4r
+              - aac
+              - flac
+              - alac
+              - wav
+              - wave
+              - bw64
+              - rf64
+              - w64
+              - aiff
+              - aif
+              - aifc
+              - caf
+              - au
+              - snd
+              - ac3
+              - eac3
+              - ec3
+              - ogg
+              - oga
+              - opus
         LSApplicationCategoryType: public.app-category.music
         NSHumanReadableCopyright: Copyright © 2026 VSound
         NSHighResolutionCapable: true
