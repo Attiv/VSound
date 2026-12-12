@@ -12,6 +12,10 @@ zsh scripts/build.sh --run
 
 构建后的应用位于 `build/VSound.app`，显示名称为“维音”，可以复制到“应用程序”。也可直接用 Xcode 打开 `VSound.xcodeproj` 运行。未使用开发者证书签名和公证，当前构建用于本机运行。
 
+## 移动端
+
+仓库也提供两个独立的离线原生版本：iOS/iPadOS 16+（Xcode 的 `VSoundiOS` scheme）和 Android 8.0+（`android/`）。可从系统文件选择器导入本地音乐，管理队列、收藏与播放，支持后台媒体控制；曲库不跨设备同步。构建、使用与功能范围见[移动端说明](docs/MOBILE.md)。
+
 ## 功能
 
 - 选择或拖入音乐文件夹，递归扫描子目录，建立索引，不移动或修改原始音频。

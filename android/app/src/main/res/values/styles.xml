@@ -1,0 +1,11 @@
+<resources>
+    <style name="VSoundTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#087B73</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F3F7F7</item>
+        <item name="android:navigationBarColor">#F3F7F7</item>
+        <item name="android:windowBackground">#F3F7F7</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
