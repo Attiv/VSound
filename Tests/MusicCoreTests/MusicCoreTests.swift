@@ -67,6 +67,22 @@ final class PlaybackQueueTests: XCTestCase {
         while let next = queue.next() { rest.append(next) }
         XCTAssertFalse(rest.contains("new"))
     }
+
+    func testRestoreCurrentKeepsPlayingThroughRescan() {
+        var queue = PlaybackQueue()
+        queue.start("a", in: ["a", "b", "c"])
+        queue.next()
+        queue.retain(["a", "c"])
+        XCTAssertNil(queue.currentID)
+        queue.restoreCurrent("b")
+        XCTAssertNil(queue.currentID, "A track outside the library must not be restored.")
+        var fresh = PlaybackQueue()
+        fresh.start("a", in: ["a", "b", "c"])
+        fresh.next()
+        fresh.restoreCurrent("b")
+        XCTAssertEqual(fresh.currentID, "b")
+        XCTAssertEqual(fresh.next(), "c")
+    }
 }
 
 final class LyricsTests: XCTestCase {

@@ -35,6 +35,11 @@ public final class AudioPlayer {
     @ObservationIgnored private var currentVolume: Float = 0.7
     @ObservationIgnored private var eqRamp: Task<Void, Never>?
     @ObservationIgnored private var selectedDevice: AudioDeviceID?
+    @ObservationIgnored private var lastProgressAt = Date()
+    @ObservationIgnored private var lastProgressSample: AVAudioFramePosition = 0
+    @ObservationIgnored private var lastRecoveryAt = Date.distantPast
+    @ObservationIgnored private var recoveryCount = 0
+    @ObservationIgnored private var recovering = false
 
     private struct Deck {
         var token: UUID
@@ -73,10 +78,12 @@ public final class AudioPlayer {
         current?.stream.cancel(); current = nil
         cancelUpcoming(); finishFade()
         isPlaying = false; loadedID = nil
+        if !recovering { recoveryCount = 0 }
         do {
             let deck = try makeDeck(track, index: 0, seconds: seconds.isFinite ? max(0, seconds) : 0, gain: gain)
             current = deck; duration = deck.stream.reader.duration
             position = deck.base; loadedID = track.id; error = nil
+            lastProgressAt = Date(); lastProgressSample = 0
             EqualizerDSP.configure(equalizer, settings: settings)
             engine.mainMixerNode.outputVolume = currentVolume
             if autoplay { try play() }
@@ -91,7 +98,9 @@ public final class AudioPlayer {
         do {
             if !engine.isRunning { engine.prepare(); try engine.start() }
             if let current { nodes[current.index].play() }
-            isPlaying = true; error = nil; onStateChanged?()
+            isPlaying = true; error = nil
+            lastProgressAt = Date(); lastProgressSample = 0
+            onStateChanged?()
         } catch { self.error = error.localizedDescription; throw error }
     }
     public func pause() {
@@ -125,16 +134,28 @@ public final class AudioPlayer {
         fadeSeconds = seconds.isFinite ? min(10, max(0.2, seconds)) : 3
         nextGain = gain.isFinite ? min(12, max(-30, gain)) : 0
     }
-    public func setOutputDevice(_ id: AudioDeviceID) throws {
-        guard selectedDevice != id, let unit = engine.outputNode.audioUnit else { return }
+    public func setOutputDevice(_ id: AudioDeviceID?) throws {
+        guard selectedDevice != id else { return }
         let saved = current, savedPosition = position, wasPlaying = isPlaying
         engine.stop()
+        defer {
+            // Never leave the engine torn down: whatever happens below, put the
+            // current track back so playback survives a failed device switch.
+            if let saved { try? load(saved.track, at: savedPosition, autoplay: wasPlaying, gain: saved.gain) }
+        }
+        guard let id, let unit = engine.outputNode.audioUnit else { selectedDevice = nil; return }
         var device = id
         let code = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size))
-        guard code == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(code)) }
+        guard code == noErr else {
+            selectedDevice = nil
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(code),
+                          userInfo: [NSLocalizedDescriptionKey: "无法切换到所选播放设备，已回到系统输出。"])
+        }
         selectedDevice = id
-        if let saved { try load(saved.track, at: savedPosition, autoplay: wasPlaying, gain: saved.gain) }
     }
+    /// Lets AVAudioEngine follow the system default output again.
+    public func followSystemOutput() throws { try setOutputDevice(nil) }
+    public var outputDeviceID: AudioDeviceID? { selectedDevice }
     public func apply(_ value: EQSettings) {
         eqRamp?.cancel(); settings = value; settings.normalize()
         guard isPlaying else { EqualizerDSP.configure(equalizer, settings: settings); return }
@@ -215,16 +236,30 @@ public final class AudioPlayer {
             return
         }
         guard current?.token == token else { return }
-        if let failure { stop(); error = failure.localizedDescription; return }
+        if let failure {
+            // A broken file must not freeze the queue: report it and move on.
+            error = "「\(current?.track.title ?? "当前歌曲")」无法继续解码，已跳过：\(failure.localizedDescription)"
+            endCurrentTrack()
+            return
+        }
         guard isPlaying else { return }
         if standby != nil { promoteUpcoming(); return }
-        position = duration; isPlaying = false; finishFade(); onEnded?(); onStateChanged?()
+        endCurrentTrack()
+    }
+    private func endCurrentTrack() {
+        position = duration; isPlaying = false; finishFade()
+        onEnded?(); onStateChanged?()
     }
     private func tick() {
         guard isPlaying, let deck = current else { return }
+        var advanced = false
         if let render = nodes[deck.index].lastRenderTime, let clock = nodes[deck.index].playerTime(forNodeTime: render), clock.sampleRate > 0 {
-            position = min(duration, max(deck.base, deck.base + Double(clock.sampleTime) / clock.sampleRate))
+            let played = deck.base + Double(clock.sampleTime) / clock.sampleRate
+            if played > position + 0.001 { advanced = true }
+            position = min(duration, max(deck.base, played))
+            if clock.sampleTime != lastProgressSample { lastProgressSample = clock.sampleTime; advanced = true }
         }
+        if advanced { lastProgressAt = Date(); recoveryCount = 0 }
         if standby != nil, mach_absolute_time() >= startsAt { promoteUpcoming() }
         if let fading, let current {
             let elapsed = AVAudioTime.seconds(forHostTime: mach_absolute_time() - min(mach_absolute_time(), startsAt))
@@ -233,11 +268,49 @@ public final class AudioPlayer {
             if fraction >= 1 { finishFade() }
         }
         if let current { prepareUpcoming(current) }
+        maintainPlayback()
+    }
+    /// Keeps playback alive when the engine stops underneath us (device changes,
+    /// failed route switches) or when a node goes silent without reporting end.
+    private func maintainPlayback() {
+        guard isPlaying, current != nil else { return }
+        if !engine.isRunning { recoverPlayback(); return }
+        guard standby == nil, fading == nil else { return }
+        guard Date().timeIntervalSince(lastProgressAt) > 3 else { return }
+        if duration > 0, position >= duration - 0.3 { endCurrentTrack(); return }
+        recoverPlayback()
+    }
+    private func recoverPlayback() {
+        guard let deck = current else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastRecoveryAt) > 1 else { return }
+        lastRecoveryAt = now
+        guard recoveryCount < 2 else {
+            // The track kept stalling even after a clean reload. Report and let
+            // the queue decide what to play next instead of hanging silently.
+            recoveryCount = 0; isPlaying = false; finishFade()
+            let running = engine.isRunning
+            self.error = running
+                ? "「\(deck.track.title)」播放中断，已跳到下一首。"
+                : "音频输出不可用，播放已暂停。插回耳机或切换输出设备后按播放即可继续。"
+            if running { onEnded?() }
+            onStateChanged?()
+            return
+        }
+        recoveryCount += 1
+        recovering = true
+        defer { recovering = false }
+        do {
+            try load(deck.track, at: position, autoplay: true, gain: deck.gain)
+            lastProgressAt = Date()
+        } catch {
+            isPlaying = false
+            self.error = "「\(deck.track.title)」播放中断且无法恢复：\(error.localizedDescription)"
+            onStateChanged?()
+        }
     }
     private func recoverConfiguration() {
-        guard !engine.isRunning, let saved = current else { return }
-        let savedPosition = position, resume = isPlaying
-        do { try load(saved.track, at: savedPosition, autoplay: resume, gain: saved.gain) }
-        catch { self.error = "音频设备切换失败：\(error.localizedDescription)"; onStateChanged?() }
+        guard isPlaying, current != nil else { return }
+        recoverPlayback()
     }
 }

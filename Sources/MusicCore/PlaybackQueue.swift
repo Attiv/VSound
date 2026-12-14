@@ -105,6 +105,13 @@ public struct PlaybackQueue: Codable, Sendable {
         if let currentID, !validIDs.contains(currentID) { self.currentID = nil }
     }
 
+    /// Re-points the queue at a track that is still playing even though a scan
+    /// momentarily lost it.
+    public mutating func restoreCurrent(_ id: String) {
+        guard trackIDs.contains(id) else { return }
+        currentID = id
+    }
+
     public mutating func removeUpcoming(_ id: String) {
         guard id != currentID else { return }
         retain(Set(trackIDs.filter { $0 != id }))

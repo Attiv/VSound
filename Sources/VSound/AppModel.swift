@@ -308,6 +308,7 @@ final class AppModel {
     func refreshLibrary() { importFolders(folders.map(\.url), refreshing: true) }
 
     private func indexFolder(_ folder: LibraryFolder, progressBase: Int = 0) async throws -> (added: Int, skipped: [String]) {
+        let previous = tracks
         let result = try await scanner.scan(folder, existing: tracks) { count in
             await MainActor.run { self.importCount = progressBase + count }
         }
@@ -323,9 +324,19 @@ final class AppModel {
         var seen = Set(tracks.map(\.id))
         let fresh = result.tracks.filter { seen.insert($0.id).inserted }
         tracks.append(contentsOf: fresh)
+        // A rescan triggered while playing (files being added, renamed, or briefly
+        // unreadable) must not drop the current track and stop the music.
+        if let id = player.loadedID, !tracks.contains(where: { $0.id == id }),
+           let playing = previous.first(where: { $0.id == id }),
+           FileManager.default.fileExists(atPath: playing.url.path) {
+            tracks.append(playing)
+        }
         if let index = folders.firstIndex(where: { $0.id == folder.id }) { folders[index] = folder }
         else { folders.append(folder) }
         queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)))
+        if queue.currentID == nil, let id = player.loadedID, queue.trackIDs.contains(id) {
+            queue.restoreCurrent(id)
+        }
         syncUpcoming()
         if queue.currentID == nil, player.loadedID != nil { player.stop(); lyrics.clear() }
         return (fresh.count, result.skipped)
@@ -391,8 +402,31 @@ final class AppModel {
     }
 
     func next(automatic: Bool = false) {
-        if queue.next(automatic: automatic) != nil { loadCurrent() }
-        else { player.pause(); scheduleSave(); remote?.update() }
+        advance(automatic: automatic)
+    }
+    /// Advances the queue. Unplayable files are skipped instead of freezing
+    /// playback; only a completely exhausted queue pauses.
+    private func advance(automatic: Bool) {
+        let limit = max(1, min(30, queue.trackIDs.count))
+        var skipped: [String] = []
+        for _ in 0..<limit {
+            guard queue.next(automatic: automatic) != nil else {
+                player.pause(); scheduleSave(); remote?.update()
+                if !skipped.isEmpty { error = "以下歌曲无法播放，已跳过：\n" + skipped.prefix(6).joined(separator: "\n") }
+                return
+            }
+            guard let track = currentTrack else { skipped.append("未知曲目"); continue }
+            do {
+                try player.load(track, gain: loudnessGain(track))
+                didStartCurrent(); syncUpcoming()
+                if !skipped.isEmpty { notice = "已跳过 \(skipped.count) 首无法播放的歌曲。" }
+                return
+            } catch {
+                skipped.append("\(track.title)：\(error.localizedDescription)")
+            }
+        }
+        player.pause(); scheduleSave(); remote?.update()
+        error = "连续 \(skipped.count) 首歌曲都无法播放：\n" + skipped.prefix(6).joined(separator: "\n")
     }
 
     func previous() {

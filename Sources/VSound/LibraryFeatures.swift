@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import MusicCore
 import UniformTypeIdentifiers
 
@@ -25,17 +26,30 @@ extension AppModel {
         }
         outputs.onChange = { [weak self] device in
             guard let self else { return }
+            let previous = self.profileUID
             self.saveDeviceProfile()
-            if let previous = self.profileUID, !self.outputs.devices.contains(where: { $0.id == previous }), self.player.isPlaying {
-                self.player.pause(); self.notice = "音频设备已断开，播放已暂停。"
+            if let previous, previous != device.id,
+               self.preferences.selectedDeviceUID == previous,
+               self.player.isPlaying {
+                self.player.pause(); self.notice = "指定的播放设备已断开，已暂停播放。"
             }
             self.profileUID = device.id
             if let profile = self.preferences.deviceProfiles[device.id] {
                 self.equalizer = profile.equalizer; self.equalizer.normalize()
                 self.volume = profile.volume.isFinite ? min(1, max(0, profile.volume)) : 0.7
             }
-            do { try self.player.setOutputDevice(device.systemID) }
-            catch { self.error = "切换音频输出失败：\(error.localizedDescription)" }
+            // Tearing the engine down on every virtual/Bluetooth device change
+            // used to kill playback outright, so only do it when the user has
+            // pinned a specific output device.
+            let target: AudioDeviceID? = self.preferences.selectedDeviceUID == nil ? nil : device.systemID
+            if self.player.outputDeviceID != target {
+                do { try self.player.setOutputDevice(target) }
+                catch {
+                    self.notice = "切换播放设备失败，已继续使用系统输出。"
+                    self.preferences.selectedDeviceUID = nil
+                    try? self.player.followSystemOutput()
+                }
+            }
             self.player.apply(self.equalizer); self.player.setVolume(self.volume)
             self.syncUpcoming(); self.scheduleSave()
         }
