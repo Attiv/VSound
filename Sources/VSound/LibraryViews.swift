@@ -65,6 +65,55 @@ struct TrackTable: View {
     }
 }
 
+enum TrackSortScope { case library, album }
+
+struct TrackSortMenu: View {
+    let scope: TrackSortScope
+    @Environment(AppModel.self) private var model
+
+    private var sort: TrackSort { scope == .album ? model.albumSort : model.librarySort }
+    private var fields: [TrackSortField] { scope == .album ? TrackSortField.albumFields : TrackSortField.libraryFields }
+
+    var body: some View {
+        Menu {
+            ForEach(fields) { field in
+                Toggle(field.title, isOn: Binding(
+                    get: { sort.field == field },
+                    set: { _ in select(field: field) }
+                ))
+            }
+            Divider()
+            Toggle("升序", isOn: Binding(get: { sort.ascending }, set: { setAscending($0) }))
+            Toggle("降序", isOn: Binding(get: { !sort.ascending }, set: { setAscending(!$0) }))
+        } label: {
+            Label("排序：\(sort.field.title)", systemImage: sort.ascending ? "arrow.up" : "arrow.down")
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .tint(Color.primary)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .help("更改歌曲排列顺序")
+        .accessibilityLabel("排序方式：\(sort.field.title)，\(sort.ascending ? "升序" : "降序")")
+    }
+
+    private func select(field: TrackSortField) {
+        var next = sort
+        next.field = field
+        if field == .trackNumber { next.ascending = true }
+        model.setSort(next, album: scope == .album)
+    }
+
+    private func setAscending(_ ascending: Bool) {
+        var next = sort
+        next.ascending = ascending
+        model.setSort(next, album: scope == .album)
+    }
+}
+
 struct PlaylistTracksView: View {
     let tracks: [Track]
     @Environment(AppModel.self) private var model
@@ -114,7 +163,7 @@ struct CollectionGrid: View {
         Dictionary(grouping: tracks, by: { albums ? $0.albumID : $0.artist }).map { key, songs in
             MusicCollection(id: key, title: albums ? songs[0].album : songs[0].artist,
                             subtitle: albums ? songs[0].artist : "\(songs.count) 首歌曲", tracks: songs)
-        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }.sorted { TrackSort.compareText($0.title, $1.title) == .orderedAscending }
     }
     var body: some View {
         ScrollView {

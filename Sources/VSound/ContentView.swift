@@ -15,37 +15,40 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView(columnVisibility: $columns) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 220, ideal: 230, max: 280)
-        } detail: {
-            HStack(spacing: 0) {
-                LibraryContent().frame(maxWidth: .infinity, maxHeight: .infinity)
-                if model.showInspector {
-                    Rectangle().fill(Theme.line).frame(width: 1)
-                    InspectorView().frame(width: 290)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+        VStack(spacing: 0) {
+            NavigationSplitView(columnVisibility: $columns) {
+                sidebar
+                    .navigationSplitViewColumnWidth(min: 220, ideal: 230, max: 280)
+            } detail: {
+                HStack(spacing: 0) {
+                    LibraryContent().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if model.showInspector {
+                        Rectangle().fill(Theme.line).frame(width: 1)
+                        InspectorView().frame(width: 290)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
-            }
-            .background(Theme.canvas)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button(action: model.chooseFolders) { Label("添加文件夹", systemImage: "folder.badge.plus") }
-                        .help("添加音乐文件夹 · ⌘O").disabled(model.isImporting)
-                    Button { openWindow(id: "equalizer") } label: { Label("均衡器", systemImage: "slider.horizontal.3") }
-                        .help("均衡器 · ⌘E")
-                    Button { openWindow(id: "cloud") } label: { Label("网盘音乐", systemImage: "icloud.and.arrow.down") }
-                        .help("浏览 Google Drive 与 Dropbox 音乐")
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { model.showInspector.toggle() }
-                    } label: { Label("歌词与队列", systemImage: "sidebar.right") }
-                    .help("显示或隐藏歌词与队列")
+                .background(Theme.canvas)
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button(action: model.chooseFolders) { Label("添加文件夹", systemImage: "folder.badge.plus") }
+                            .help("添加音乐文件夹 · ⌘O").disabled(model.isImporting)
+                        Button { openWindow(id: "equalizer") } label: { Label("均衡器", systemImage: "slider.horizontal.3") }
+                            .help("均衡器 · ⌘E")
+                        Button { openWindow(id: "cloud") } label: { Label("网盘音乐", systemImage: "icloud.and.arrow.down") }
+                            .help("浏览 Google Drive 与 Dropbox 音乐")
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { model.showInspector.toggle() }
+                        } label: { Label("歌词与队列", systemImage: "sidebar.right") }
+                        .help("显示或隐藏歌词与队列")
+                    }
                 }
+                .searchable(text: $model.search, placement: .toolbar, prompt: "搜索歌曲、歌手、专辑")
             }
-            .searchable(text: $model.search, placement: .toolbar, prompt: "搜索歌曲、歌手、专辑")
-        }
-        .navigationTitle("")
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .navigationTitle("")
+            // Placing the player bar below the split view (instead of a
+            // safeAreaInset overlay) keeps the list's scrollable viewport
+            // above it, so the last rows are never hidden behind the bar.
             PlayerBar(onExpand: { showNowPlaying = true })
         }
         .frame(minWidth: 980, minHeight: 640)
@@ -236,6 +239,9 @@ struct LibraryContent: View {
                     } label: { Image(systemName: "ellipsis.circle").font(.system(size: 20)) }
                         .menuStyle(.borderlessButton).fixedSize().help("歌单操作")
                 }
+                if !tracks.isEmpty, let scope = sortScope {
+                    TrackSortMenu(scope: scope)
+                }
                 if !tracks.isEmpty {
                     Button { if let first = tracks.first { model.play(first, in: tracks) } } label: {
                         Label("播放", systemImage: "play.fill").font(.system(size: 12, weight: .semibold))
@@ -246,6 +252,14 @@ struct LibraryContent: View {
                 }
             }
         }.padding(.horizontal, 28).padding(.top, 29).padding(.bottom, 25)
+    }
+
+    /// Sorting is offered wherever the track table is shown, except playlists
+    /// (manual drag order) and recently played (chronological order).
+    private var sortScope: TrackSortScope? {
+        guard model.selectedPlaylistID == nil, model.page != .recent else { return nil }
+        if (model.page == .albums || model.page == .artists), model.selectedGroup == nil, model.selectedFolderID == nil { return nil }
+        return model.page == .albums && model.selectedGroup != nil ? .album : .library
     }
 
     private func title(_ tracks: [Track]) -> String {

@@ -53,6 +53,7 @@
 		CE8A08529F5C9E55550780C6 /* CloudMusicImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F002B6996A1F19CB9F0FF31 /* CloudMusicImporter.swift */; };
 		D3752FBCDCEACF6841A831AE /* LyricSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728D26AD2D82D3A4FD31B104 /* LyricSources.swift */; };
 		D63B2EB2E007AD7956D80506 /* MobilePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A8FF449F50870722B72B553 /* MobilePlayer.swift */; };
+		E08CBE26CA5D380442D79FA9 /* TrackSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = B68488DB408C806E8D3DF2C6 /* TrackSort.swift */; };
 		E0D0CC7C0D43AFB485FDCC93 /* CloudOAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73C9ACDBAD1254A68AB9C666 /* CloudOAuth.swift */; };
 		EAC84FA0833698E18F20E48F /* VSoundMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F486FF29B9F39B3247438077 /* VSoundMobileApp.swift */; };
 		ED186F5F25BCD90179983DAA /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = D916C78A0E3234EAC63BFC96 /* Track.swift */; };
@@ -117,6 +118,7 @@
 		9CDA55AD48AE3792E42F6728 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A1A534D73354937CDE729517 /* LibraryScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryScanner.swift; sourceTree = "<group>"; };
 		B438A8EC2CD943CC6F54D580 /* MobileLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileLibrary.swift; sourceTree = "<group>"; };
+		B68488DB408C806E8D3DF2C6 /* TrackSort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackSort.swift; sourceTree = "<group>"; };
 		CCABBE340380C633300ADB39 /* UpdateClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateClient.swift; sourceTree = "<group>"; };
 		D0C8829BA0FAF5DDEE7BA35F /* CloudCacheStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudCacheStore.swift; sourceTree = "<group>"; };
 		D8269E20650D01B840D3BBD8 /* Loudness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Loudness.swift; sourceTree = "<group>"; };
@@ -228,6 +230,7 @@
 				DB7E50DC73C3DCD68FA6972E /* PlayerPreferences.swift */,
 				E679DF693D00B69772783675 /* Playlist.swift */,
 				D916C78A0E3234EAC63BFC96 /* Track.swift */,
+				B68488DB408C806E8D3DF2C6 /* TrackSort.swift */,
 				CCABBE340380C633300ADB39 /* UpdateClient.swift */,
 			);
 			name = MusicCore;
@@ -458,6 +461,7 @@
 				047DD642A37714AED55AD0F6 /* PlayerPreferences.swift in Sources */,
 				BC36AD06BEBF5204AC49A028 /* Playlist.swift in Sources */,
 				34AD579FFBDB072E555497A3 /* Track.swift in Sources */,
+				E08CBE26CA5D380442D79FA9 /* TrackSort.swift in Sources */,
 				271822F0B06AEFD4A55E008C /* UpdateClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -37,5 +37,8 @@ public struct PlayerPreferences: Codable, Sendable {
     public var selectedDeviceUID: String?
     public var checksUpdatesAutomatically = false
     public var lyricSources: [LyricSource] = LyricSource.allCases
+    // Optional so libraries saved before sorting existed still decode.
+    public var librarySort: TrackSort?
+    public var albumSort: TrackSort?
     public init() {}
 }

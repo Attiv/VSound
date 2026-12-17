@@ -174,12 +174,17 @@ final class AppModel {
         }
         if !search.isEmpty { result = result.filter { $0.matches(search) } }
         if page != .recent, selectedPlaylistID == nil {
-            result.sort {
-                if selectedGroup != nil, $0.trackNumber != $1.trackNumber { return $0.trackNumber < $1.trackNumber }
-                return $0.title.localizedStandardCompare($1.title) == .orderedAscending
-            }
+            let sort = page == .albums && selectedGroup != nil ? albumSort : librarySort
+            result = sort.sorted(result)
         }
         return result
+    }
+
+    var librarySort: TrackSort { preferences.librarySort ?? .libraryDefault }
+    var albumSort: TrackSort { preferences.albumSort ?? .albumDefault }
+    func setSort(_ sort: TrackSort, album: Bool) {
+        if album { preferences.albumSort = sort } else { preferences.librarySort = sort }
+        scheduleSave()
     }
 
     func navigate(_ page: LibraryPage, folderID: UUID? = nil) {
