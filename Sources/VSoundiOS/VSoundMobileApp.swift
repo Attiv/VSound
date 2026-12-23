@@ -46,7 +46,12 @@ private struct MobileRoot: View {
                     .navigationTitle("维音")
                     .navigationBarTitleDisplayMode(.large)
                     .searchable(text: $search, prompt: "歌名、歌手或专辑")
-                    .toolbar { ToolbarItem(placement: .navigationBarTrailing) { importMenu } }
+                    .toolbar {
+                        ToolbarItemGroup(placement: .navigationBarTrailing) {
+                            MobileSortMenu(player: player)
+                            importMenu
+                        }
+                    }
                     .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
             }
             .tabItem { Label("曲库", systemImage: "music.note.list") }
@@ -252,6 +257,44 @@ private struct MobileRoot: View {
     private func choose(folder: Bool = false) {
         self.folder = folder
         importer = true
+    }
+}
+
+private struct MobileSortMenu: View {
+    @ObservedObject var player: MobilePlayer
+
+    private var sort: TrackSort { player.sort }
+
+    var body: some View {
+        Menu {
+            ForEach(TrackSortField.libraryFields) { field in
+                Toggle(field.title, isOn: Binding(
+                    get: { sort.field == field },
+                    set: { _ in select(field: field) }
+                ))
+            }
+            Divider()
+            Toggle("升序", isOn: Binding(get: { sort.ascending }, set: { setAscending($0) }))
+            Toggle("降序", isOn: Binding(get: { !sort.ascending }, set: { setAscending(!$0) }))
+        } label: {
+            Label(sort.field.title, systemImage: sort.ascending ? "arrow.up" : "arrow.down")
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("排序方式：\(sort.field.title)，\(sort.ascending ? "升序" : "降序")")
+        .disabled(player.state.songs.isEmpty)
+    }
+
+    private func select(field: TrackSortField) {
+        var next = sort
+        next.field = field
+        player.setSort(next)
+    }
+
+    private func setAscending(_ ascending: Bool) {
+        var next = sort
+        next.ascending = ascending
+        player.setSort(next)
     }
 }
 

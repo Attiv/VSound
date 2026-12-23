@@ -112,6 +112,7 @@ targets:
     sources:
       - Sources/VSoundiOS
       - Sources/MusicCore/Track.swift
+      - Sources/MusicCore/TrackSort.swift
       - Sources/MusicCore/PlaybackQueue.swift
       - Sources/MusicCore/LibraryScanner.swift
       - Sources/MusicCore/FLACMetadata.swift

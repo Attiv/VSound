@@ -21,6 +21,17 @@ public enum TrackSortField: String, Codable, CaseIterable, Identifiable, Sendabl
     public static let albumFields: [TrackSortField] = [.trackNumber, .title, .artist, .duration]
 }
 
+public protocol TrackSortItem {
+    var id: String { get }
+    var title: String { get }
+    var artist: String { get }
+    var album: String { get }
+    var duration: Double { get }
+    var trackNumber: Int { get }
+}
+
+extension Track: TrackSortItem {}
+
 public struct TrackSort: Codable, Equatable, Sendable {
     public var field: TrackSortField
     public var ascending: Bool
@@ -43,7 +54,7 @@ public struct TrackSort: Codable, Equatable, Sendable {
         lhs.compare(rhs, options: collationOptions, range: nil, locale: collationLocale)
     }
 
-    public func sorted(_ tracks: [Track]) -> [Track] {
+    public func sorted<T: TrackSortItem>(_ tracks: [T]) -> [T] {
         tracks.sorted { lhs, rhs in
             // Unknown track numbers (0) stay at the end in either direction.
             if field == .trackNumber, (lhs.trackNumber == 0) != (rhs.trackNumber == 0) {
@@ -55,7 +66,7 @@ public struct TrackSort: Codable, Equatable, Sendable {
         }
     }
 
-    private static func compare(_ lhs: Track, _ rhs: Track, by field: TrackSortField) -> ComparisonResult {
+    private static func compare(_ lhs: TrackSortItem, _ rhs: TrackSortItem, by field: TrackSortField) -> ComparisonResult {
         switch field {
         case .title:
             return firstNonSame([
@@ -95,7 +106,7 @@ public struct TrackSort: Codable, Equatable, Sendable {
 
     /// Missing track numbers (0) are treated as unknown and ordered after
     /// numbered tracks within an album.
-    private static func compareTrackPosition(_ lhs: Track, _ rhs: Track) -> ComparisonResult {
+    private static func compareTrackPosition(_ lhs: TrackSortItem, _ rhs: TrackSortItem) -> ComparisonResult {
         switch (lhs.trackNumber, rhs.trackNumber) {
         case (0, 0): return .orderedSame
         case (0, _): return .orderedDescending
@@ -104,7 +115,7 @@ public struct TrackSort: Codable, Equatable, Sendable {
         }
     }
 
-    private static func seconds(_ track: Track) -> Double {
+    private static func seconds(_ track: TrackSortItem) -> Double {
         track.duration.isFinite && track.duration > 0 ? track.duration : 0
     }
 

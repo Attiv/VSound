@@ -33,7 +33,7 @@ public final class MainActivity extends Activity {
     private LinearLayout body,libraryTop,mini;
     private TextView libraryCount,statusLine,miniTitle,miniArtist,nowTitle,nowArtist,nowTime,nowShuffle,nowRepeat,nowFavorite;
     private EditText search;
-    private Button tabLibrary,tabQueue,tabStars,miniPlay,miniNext,nowPlay;
+    private Button tabLibrary,tabQueue,tabStars,sortButton,miniPlay,miniNext,nowPlay;
     private ImageView miniCover,nowCover;
     private SeekBar nowSeek;
     private Dialog dialog;
@@ -125,7 +125,8 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(Editable e){}
         });
         find.addView(search,new LinearLayout.LayoutParams(0,dp(48),1));
-        tabStars=button("收藏",()->{favoriteOnly=!favoriteOnly;refreshRows();});find.addView(tabStars,wrap(74,48));libraryTop.addView(find);
+        tabStars=button("收藏",()->{favoriteOnly=!favoriteOnly;refreshRows();});find.addView(tabStars,wrap(74,48));
+        sortButton=button("",()->showSortMenu(sortButton));find.addView(sortButton,wrap(96,48));libraryTop.addView(find);
         body.addView(libraryTop);
 
         statusLine=label("",12,sub,false);statusLine.setPadding(dp(4),dp(4),dp(4),dp(4));body.addView(statusLine);
@@ -155,6 +156,9 @@ public final class MainActivity extends Activity {
         if(search==null)return;
         libraryTop.setVisibility(queuePage?View.GONE:View.VISIBLE);
         selected(tabLibrary,!queuePage);selected(tabQueue,queuePage);selected(tabStars,favoriteOnly);
+        TrackSort sort=library.sort();
+        sortButton.setText(sort.field.title+" "+(sort.ascending?"↑":"↓"));
+        sortButton.setContentDescription("排序方式："+sort.field.title+"，"+(sort.ascending?"升序":"降序"));
         String q=search.getText().toString();
         ArrayList<MusicLibrary.Song> rows=new ArrayList<>();
         List<MusicLibrary.Song> songs=library.list();
@@ -254,6 +258,29 @@ public final class MainActivity extends Activity {
                 case 3:if(playback!=null)playback.removeNext(s.id);return true;
                 default:return false;
             }
+        });
+        menu.show();
+    }
+    private void showSortMenu(View anchor){
+        TrackSort current=library.sort();
+        PopupMenu menu=new PopupMenu(this,anchor);
+        for(int i=0;i<TrackSort.LIBRARY_FIELDS.length;i++){
+            TrackSort.Field field=TrackSort.LIBRARY_FIELDS[i];
+            menu.getMenu().add(0,i+1,i,field.title).setCheckable(true).setChecked(field==current.field);
+        }
+        menu.getMenu().add(1,10,10,"升序").setCheckable(true).setChecked(current.ascending);
+        menu.getMenu().add(1,11,11,"降序").setCheckable(true).setChecked(!current.ascending);
+        menu.setOnMenuItemClickListener(item->{
+            int id=item.getItemId();
+            TrackSort next;
+            if(id>=1&&id<=TrackSort.LIBRARY_FIELDS.length)
+                next=new TrackSort(TrackSort.LIBRARY_FIELDS[id-1],current.ascending);
+            else if(id==10)next=new TrackSort(current.field,true);
+            else if(id==11)next=new TrackSort(current.field,false);
+            else return false;
+            try{library.setSort(next);refreshRows();}
+            catch(IOException e){toast("本机曲库无法保存。");}
+            return true;
         });
         menu.show();
     }

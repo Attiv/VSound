@@ -66,6 +66,7 @@ final class MobileLibraryTests: XCTestCase {
         XCTAssertFalse(model.playing)
         model.favorite(second)
         model.seek(1.1)
+        model.setSort(TrackSort(field: .artist, ascending: false))
         await model.persist()
         let reopened = MobilePlayer(store: store, integratesWithSystem: false)
         await reopened.restore()
@@ -73,6 +74,36 @@ final class MobileLibraryTests: XCTestCase {
         XCTAssertFalse(reopened.playing)
         XCTAssertEqual(reopened.position, 1.1, accuracy: 0.04)
         XCTAssertTrue(reopened.state.favorites.contains(second.id))
+        XCTAssertEqual(reopened.sort, TrackSort(field: .artist, ascending: false))
+        XCTAssertEqual(reopened.state.songs.map(\.title), ["Bravo", "Alpha"])
+    }
+
+    func testMobileSongSortingAndLegacyDecode() throws {
+        let songs = [
+            MobileSong(id: "a", name: "a.wav", title: "歌曲10", artist: "周杰伦", album: "专辑",
+                       duration: 180, artwork: nil, fileSize: 1, trackNumber: 0),
+            MobileSong(id: "b", name: "b.wav", title: "歌曲2", artist: "周杰伦", album: "专辑",
+                       duration: 180, artwork: nil, fileSize: 1, trackNumber: 2),
+            MobileSong(id: "c", name: "c.wav", title: "阿刁", artist: "赵雷", album: "无法长大",
+                       duration: 240, artwork: nil, fileSize: 1, trackNumber: 3)
+        ]
+        XCTAssertEqual(TrackSort(field: .title).sorted(songs).map(\.title), ["阿刁", "歌曲2", "歌曲10"])
+        XCTAssertEqual(TrackSort(field: .album).sorted(songs).map(\.title), ["阿刁", "歌曲2", "歌曲10"])
+        XCTAssertEqual(TrackSort(field: .duration, ascending: false).sorted(songs).map(\.title),
+                       ["阿刁", "歌曲10", "歌曲2"])
+
+        let legacySong = Data(#"{"id":"a","name":"a.wav","title":"Legacy","artist":"A","album":"B","duration":1.5,"artwork":null,"fileSize":2}"#.utf8)
+        let decodedSong = try JSONDecoder().decode(MobileSong.self, from: legacySong)
+        XCTAssertEqual(decodedSong.trackNumber, 0)
+
+        var snapshot = MobileSnapshot()
+        snapshot.librarySort = nil
+        let legacySnapshot = try JSONEncoder().encode(snapshot)
+        XCTAssertNil(try JSONDecoder().decode(MobileSnapshot.self, from: legacySnapshot).librarySort)
+
+        snapshot.librarySort = TrackSort(field: .duration, ascending: false)
+        let restored = try JSONDecoder().decode(MobileSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(restored.librarySort, TrackSort(field: .duration, ascending: false))
     }
 
     @MainActor func testSystemPlaybackSessionAndNowPlayingMetadata() async throws {

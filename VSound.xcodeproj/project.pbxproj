@@ -58,6 +58,7 @@
 		EAC84FA0833698E18F20E48F /* VSoundMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F486FF29B9F39B3247438077 /* VSoundMobileApp.swift */; };
 		ED186F5F25BCD90179983DAA /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = D916C78A0E3234EAC63BFC96 /* Track.swift */; };
 		EE9D549FBBD7FE6AAD2D1E6F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 71C37C37D7CA7B9D6099C2DC /* Assets.xcassets */; };
+		F7B41D10F987EF24BD9F2C0D /* TrackSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = B68488DB408C806E8D3DF2C6 /* TrackSort.swift */; };
 		FC54C3A5AE8E096266659F66 /* LibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9729346EBEB82D58E5691D94 /* LibraryViews.swift */; };
 		FFA23E25850A2C978ED162F8 /* AudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97ED39021F8D7745474C07A /* AudioPlayer.swift */; };
 /* End PBXBuildFile section */
@@ -476,6 +477,7 @@
 				D63B2EB2E007AD7956D80506 /* MobilePlayer.swift in Sources */,
 				AC42D34D9C6C2542C31B6149 /* PlaybackQueue.swift in Sources */,
 				ED186F5F25BCD90179983DAA /* Track.swift in Sources */,
+				F7B41D10F987EF24BD9F2C0D /* TrackSort.swift in Sources */,
 				EAC84FA0833698E18F20E48F /* VSoundMobileApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -15,7 +15,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
 import java.security.MessageDigest;
-import java.text.Collator;
 import java.util.*;
 
 final class MusicLibrary {
@@ -24,16 +23,18 @@ final class MusicLibrary {
     static final class Song {
         final String id, file, title, artist, album;
         final long length;
-        Song(String id, String file, String title, String artist, String album, long length) {
-            this.id=id; this.file=file; this.title=title; this.artist=artist; this.album=album; this.length=length;
+        final int trackNumber;
+        Song(String id, String file, String title, String artist, String album, long length, int trackNumber) {
+            this.id=id; this.file=file; this.title=title; this.artist=artist; this.album=album;
+            this.length=length; this.trackNumber=Math.max(0,trackNumber);
         }
         Song(JSONObject o) throws Exception {
             this(o.getString("id"),o.getString("file"),o.getString("title"),o.getString("artist"),
-                    o.optString("album","未知专辑"),o.getLong("length"));
+                    o.optString("album","未知专辑"),o.getLong("length"),o.optInt("trackNumber",0));
         }
         JSONObject json() throws Exception {
             return new JSONObject().put("id",id).put("file",file).put("title",title).put("artist",artist)
-                    .put("album",album).put("length",length);
+                    .put("album",album).put("length",length).put("trackNumber",trackNumber);
         }
         boolean matches(String text) {
             String all=(title+" "+artist+" "+album).toLowerCase(Locale.ROOT);
@@ -61,6 +62,7 @@ final class MusicLibrary {
     private final AtomicFile index;
     private final LinkedHashMap<String,Song> songs = new LinkedHashMap<>();
     private final HashSet<String> stars = new HashSet<>();
+    private TrackSort sort = TrackSort.DEFAULT;
     private boolean healthy=true;
 
     private MusicLibrary(Context context) {
@@ -83,18 +85,22 @@ final class MusicLibrary {
                     String id=favorites.optString(i);
                     if(songs.containsKey(id)) stars.add(id);
                 }
+                TrackSort.Field field=TrackSort.Field.fromKey(rootJson.optString("sortField",TrackSort.Field.TITLE.key));
+                sort=new TrackSort(field,rootJson.optBoolean("sortAscending",true));
             }
         } catch(Exception e) {
-            healthy=false; songs.clear(); stars.clear();
+            healthy=false; songs.clear(); stars.clear(); sort=TrackSort.DEFAULT;
         }
     }
     synchronized boolean healthy() { return healthy; }
     synchronized Song find(String id) { return songs.get(id); }
-    synchronized ArrayList<Song> list() {
-        ArrayList<Song> copy=new ArrayList<>(songs.values());
-        Collator collator=Collator.getInstance();
-        copy.sort((a,b)->{int diff=collator.compare(a.title,b.title);return diff!=0?diff:a.id.compareTo(b.id);});
-        return copy;
+    synchronized ArrayList<Song> list() { return sort.sorted(new ArrayList<>(songs.values())); }
+    synchronized TrackSort sort() { return sort; }
+    synchronized void setSort(TrackSort next) throws IOException {
+        if (!healthy||next==null||next.equals(sort)) return;
+        TrackSort old=sort;
+        sort=next;
+        try { saveIndex(); } catch(IOException e) { sort=old; throw e; }
     }
     synchronized boolean isFavorite(String id) { return stars.contains(id); }
     synchronized void favorite(String id) throws IOException {
@@ -178,6 +184,7 @@ final class MusicLibrary {
             synchronized(this) { if(songs.containsKey(id))return false; }
             String title=null,artist=null,album=null;
             long duration;
+            int trackNumber=0;
             byte[] image=null;
             MediaMetadataRetriever r=new MediaMetadataRetriever();
             try {
@@ -187,13 +194,14 @@ final class MusicLibrary {
                 title=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
                 artist=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
                 album=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+                trackNumber=parseTrackNumber(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER));
                 try { image=r.getEmbeddedPicture(); } catch(RuntimeException ignored) {}
             } finally { try {r.release();}catch(Exception ignored){} }
             int dot=filename.lastIndexOf('.');
             String fallback=dot>0?filename.substring(0,dot):filename;
             String[] split=fallback.split(" - ",2);
             Song song=new Song(id,id+"."+suffix,nonempty(title,split.length==2?split[1]:fallback),
-                    nonempty(artist,split.length==2?split[0]:"未知歌手"),nonempty(album,"未知专辑"),duration);
+                    nonempty(artist,split.length==2?split[0]:"未知歌手"),nonempty(album,"未知专辑"),duration,trackNumber);
 
             synchronized(this) {
                 if(songs.containsKey(id))return false;
@@ -222,7 +230,8 @@ final class MusicLibrary {
             ensure(index.getBaseFile().getParentFile());
             JSONArray entries=new JSONArray();
             for(Song s:songs.values())entries.put(s.json());
-            JSONObject obj=new JSONObject().put("songs",entries).put("favorites",new JSONArray(stars));
+            JSONObject obj=new JSONObject().put("songs",entries).put("favorites",new JSONArray(stars))
+                    .put("sortField",sort.field.key).put("sortAscending",sort.ascending);
             out=index.startWrite();
             out.write(obj.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             index.finishWrite(out);
@@ -250,6 +259,13 @@ final class MusicLibrary {
 
     private static void ensure(File dir) throws IOException {
         if(!dir.isDirectory()&&!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Cannot create storage");
+    }
+    private static int parseTrackNumber(String value) {
+        if(value==null)return 0;
+        int slash=value.indexOf('/');
+        String number=(slash>=0?value.substring(0,slash):value).trim();
+        try { return Math.max(0,Integer.parseInt(number)); }
+        catch(NumberFormatException e) { return 0; }
     }
     private static boolean valid(Song s) { return s.id.matches("[a-f0-9]{64}")&&s.file.startsWith(s.id+".")&&!s.file.contains("/")&&s.length>0; }
     private static String nonempty(String s,String other) { return s==null||s.trim().isEmpty()?other:s.trim(); }

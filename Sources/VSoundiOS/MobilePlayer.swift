@@ -91,6 +91,7 @@ final class MobilePlayer: ObservableObject {
     var current: MobileSong? { state.queue.currentID.flatMap { songsByID[$0] } }
     var duration: Double { current?.duration ?? 0 }
     var upcoming: [MobileSong] { state.queue.upcomingIDs.compactMap { songsByID[$0] } }
+    var sort: TrackSort { state.librarySort ?? .libraryDefault }
 
     func song(_ id: String) -> MobileSong? { songsByID[id] }
 
@@ -133,6 +134,15 @@ final class MobilePlayer: ObservableObject {
     func start(_ song: MobileSong, in songs: [MobileSong]) {
         state.queue.start(song.id, in: songs.map(\.id))
         load(song, start: true)
+        scheduleSave()
+    }
+
+    func setSort(_ sort: TrackSort) {
+        guard self.sort != sort else { return }
+        var next = state
+        next.librarySort = sort
+        next.songs = sort.sorted(next.songs)
+        state = next
         scheduleSave()
     }
 
@@ -249,10 +259,7 @@ final class MobilePlayer: ObservableObject {
 
     private func indexSongs() {
         songsByID = Dictionary(state.songs.map { ($0.id, $0) }, uniquingKeysWith: { old, _ in old })
-        state.songs.sort { lhs, rhs in
-            let title = lhs.title.localizedStandardCompare(rhs.title)
-            return title == .orderedSame ? lhs.id < rhs.id : title == .orderedAscending
-        }
+        state.songs = sort.sorted(state.songs)
     }
 
     private func load(_ song: MobileSong, at startPosition: Double = 0, start: Bool) {

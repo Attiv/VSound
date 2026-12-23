@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 /// The sandbox container path is not part of an identifier or persisted location.
-struct MobileSong: Codable, Identifiable, Hashable, Sendable {
+struct MobileSong: Codable, Identifiable, Hashable, Sendable, TrackSortItem {
     let id: String
     let name: String
     let title: String
@@ -11,6 +11,37 @@ struct MobileSong: Codable, Identifiable, Hashable, Sendable {
     let duration: Double
     let artwork: String?
     let fileSize: Int64
+    let trackNumber: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, title, artist, album, duration, artwork, fileSize, trackNumber
+    }
+
+    init(id: String, name: String, title: String, artist: String, album: String, duration: Double,
+         artwork: String?, fileSize: Int64, trackNumber: Int = 0) {
+        self.id = id
+        self.name = name
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.duration = duration
+        self.artwork = artwork
+        self.fileSize = fileSize
+        self.trackNumber = trackNumber
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        title = try container.decode(String.self, forKey: .title)
+        artist = try container.decode(String.self, forKey: .artist)
+        album = try container.decode(String.self, forKey: .album)
+        duration = try container.decode(Double.self, forKey: .duration)
+        artwork = try container.decodeIfPresent(String.self, forKey: .artwork)
+        fileSize = try container.decode(Int64.self, forKey: .fileSize)
+        trackNumber = max(0, try container.decodeIfPresent(Int.self, forKey: .trackNumber) ?? 0)
+    }
 
     func matches(_ query: String) -> Bool {
         query.split(whereSeparator: \.isWhitespace).allSatisfy { part in
@@ -24,6 +55,7 @@ struct MobileSnapshot: Codable, Sendable {
     var favorites: Set<String> = []
     var queue = PlaybackQueue()
     var position: Double = 0
+    var librarySort: TrackSort?
 }
 
 struct MobileImportResult: Sendable {
@@ -191,6 +223,6 @@ actor MobileLibrary {
         return MobileSong(id: id, name: source.lastPathComponent, title: track.title, artist: track.artist,
                           album: track.album, duration: track.duration,
                           artwork: track.artworkPath.map { URL(fileURLWithPath: $0).lastPathComponent },
-                          fileSize: track.fileSize)
+                          fileSize: track.fileSize, trackNumber: track.trackNumber)
     }
 }
