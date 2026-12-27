@@ -201,6 +201,7 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <DockPanel>
+                    <Button x:Name="ManageSources" DockPanel.Dock="Right" Margin="8,0,0,0" Click="ShowSources" Content="管理音源"/>
                     <Button x:Name="FindOnline" DockPanel.Dock="Right" Margin="8,0,0,0" Click="SearchOnline"
                             Content="搜索" Style="{DynamicResource AccentButtonStyle}" />
                     <TextBox x:Name="OnlineQuery" MaxLength="160" AutomationProperties.Name="搜索歌名或歌手"
@@ -215,9 +216,9 @@
                         <DataGridTextColumn Header="歌曲" Width="2*" Binding="{Binding Title}" ElementStyle="{StaticResource CellText}"/>
                         <DataGridTextColumn Header="歌手" Width="*" Binding="{Binding Artist}" ElementStyle="{StaticResource CellText}"/>
                         <DataGridTextColumn Header="来源" Width="88" Binding="{Binding Platform}" ElementStyle="{StaticResource CellText}"/>
-                        <DataGridTemplateColumn Width="112">
+                        <DataGridTemplateColumn Width="80">
                             <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate><Button Content="{Binding Action}" Click="ResultAction" HorizontalAlignment="Center" VerticalAlignment="Center" /></DataTemplate>
+                                <DataTemplate><Button Content="播放" Click="ResultAction" HorizontalAlignment="Center" VerticalAlignment="Center" /></DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                     </DataGrid.Columns>
@@ -225,7 +226,7 @@
                 <StackPanel Grid.Row="2" x:Name="OnlineEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
                     <TextBlock x:Name="OnlineGlobe" FontFamily="{StaticResource Symbols}" Text="&#xE774;" FontSize="38" HorizontalAlignment="Center"/>
                     <TextBlock Text="搜索歌曲或歌手" Style="{StaticResource Section}" HorizontalAlignment="Center"/>
-                    <TextBlock Text="平台歌曲在官网打开，你的音频链接可在维音中播放。" Style="{StaticResource Hint}"/>
+                    <TextBlock x:Name="SourceHint" Style="{StaticResource Hint}" HorizontalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel Grid.Row="3">
                     <TextBlock Text="我的在线音源" Style="{StaticResource Section}"/>
@@ -306,6 +307,30 @@
                         <TextBlock Text="搜索平台" VerticalAlignment="Center"/>
                     </DockPanel>
                     <TextBlock Style="{StaticResource Hint}" Text="只有点击搜索或按回车时，才会将关键词发送到所选平台。"/>
+                    <StackPanel x:Name="SourceSettings">
+                        <TextBlock Style="{StaticResource Section}" Text="LX 在线音源"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="粘贴 HTTPS 脚本地址或导入 .js 文件。脚本能联网并获取所选歌曲信息，只添加你信任的音源。"/>
+                        <DockPanel x:Name="SourceImport">
+                            <Button x:Name="ImportScript" DockPanel.Dock="Right" Margin="8,0,0,0" Content="导入文件" Click="AddSource"/>
+                            <Button x:Name="AddScript" DockPanel.Dock="Right" Margin="8,0,0,0" Content="添加" Click="AddSource"/>
+                            <TextBox x:Name="ScriptUrl" VerticalContentAlignment="Center" MaxLength="4096"
+                                     AutomationProperties.Name="LX 脚本 HTTPS 地址" KeyDown="OnlineKey"/>
+                        </DockPanel>
+                        <TextBlock x:Name="ScriptStatus" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
+                        <ItemsControl x:Name="ScriptList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <Button DockPanel.Dock="Right" Content="移除" Click="RemoveSource"/>
+                                        <CheckBox IsChecked="{Binding Enabled, Mode=OneWay}" Click="ToggleSource"
+                                                  AutomationProperties.Name="{Binding Name}" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                        </CheckBox>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                     <Separator Margin="0,8,0,0"/>
                     <TextBlock x:Name="CloudSettings" Style="{StaticResource Section}" Text="网盘授权"/>
                     <TextBlock Style="{StaticResource Hint}" Text="没有应用 ID 时，可直接在网盘音乐中添加已同步的文件夹。"/>

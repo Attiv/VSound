@@ -125,6 +125,16 @@ try {
     }
     (Control 'Resume').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-For { (Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json).ResumePosition -eq $false } 'save settings'
+    (Control 'OnlinePage').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Wait-For { (Control 'ManageSources').Current.IsEnabled } 'LX source shortcut'
+    (Control 'ManageSources').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { (Control 'ScriptUrl').Current.IsEnabled } 'LX settings'
+    (Control 'ScriptUrl').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('file:///bad.js')
+    (Control 'AddScript').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { (Control 'ScriptStatus').Current.Name -like '*HTTPS*' } 'reject unsafe LX address'
+    Snapshot 750 540 'ImportScript'
+    Snapshot 1000 670 'ImportScript'
+    Write-Host 'PASS: LX settings shortcut, compact layout and script address validation'
     Write-Host 'PASS: online, cloud and settings navigation and preference persistence'
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Unclean second exit' }
     Write-Host 'PASS: favorite, restore without autoplay, both window sizes and clean exit'

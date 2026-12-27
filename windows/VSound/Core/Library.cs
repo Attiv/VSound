@@ -52,6 +52,7 @@ sealed class Library
     public int Theme { get; set; }
     public bool ResumePosition { get; set; } = true;
     public int SearchPlatform { get; set; }
+    public List<LxSource> Sources { get; set; } = [];
     public string GoogleClientId { get; set; } = "";
     public string DropboxKey { get; set; } = "";
 
@@ -127,6 +128,7 @@ sealed class Library
         state.Position = !state.ResumePosition || state.Queue.Current == null ? 0 : Math.Max(0, state.Position);
         state.Theme = Math.Clamp(state.Theme, 0, 2);
         state.SearchPlatform = Math.Clamp(state.SearchPlatform, 0, 4);
+        state.Sources.RemoveAll(s => s == null || s.Script.Length is 0 or > LxSource.Limit);
         return state;
     }
 

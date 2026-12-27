@@ -11,7 +11,8 @@ namespace VSound;
 
 public partial class MainWindow
 {
-    private readonly Dictionary<string, Uri> streams = [];
+    private readonly Dictionary<string, OnlineSong> streams = [];
+    private CancellationTokenSource? scriptImport;
     private CancellationTokenSource? onlineRequest, cloudRequest;
     private CloudDrive? drive;
     private readonly List<CloudEntry> folders = [];
@@ -21,6 +22,7 @@ public partial class MainWindow
         Appearance.SelectedIndex = library.Theme;
         Resume.IsChecked = library.ResumePosition;
         Platform.SelectedIndex = library.SearchPlatform;
+        RefreshSources();
         GoogleId.Text = library.GoogleClientId;
         DropboxId.Text = library.DropboxKey;
         var version = typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
@@ -72,7 +74,8 @@ public partial class MainWindow
     {
         if (e.Key != Key.Enter || e.IsRepeat) return;
         e.Handled = true;
-        if (sender == SourceUrl) OpenSource(sender, e);
+        if (sender == ScriptUrl) AddSource(AddScript, e);
+        else if (sender == SourceUrl) OpenSource(sender, e);
         else SearchOnline(sender, e);
     }
 
@@ -159,28 +162,95 @@ public partial class MainWindow
 
     private void ActivateSong(OnlineSong song)
     {
-        if (!song.Stream)
+        if (song.Address == null && !library.Sources.Any(s => s.Enabled))
         {
-            try { Process.Start(new ProcessStartInfo(song.Address.AbsoluteUri) { UseShellExecute = true }); }
-            catch (Exception) { OnlineInfo.Text = "无法打开默认浏览器，请检查 Windows 默认应用设置。"; }
+            ShowSources();
+            ScriptStatus.Text = "请先添加或启用音源，再回到「在线音乐」播放。";
             return;
         }
-        // Never serialize a possibly signed stream URL into either library snapshot.
         var order = new List<string>();
-        string? selected = null;
         foreach (OnlineSong item in Results.Items)
         {
-            if (!item.Stream) continue;
-            string key = "stream:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes(item.Address.AbsoluteUri)));
-            streams[key] = item.Address;
-            byPath.TryAdd(key, new(key, item.Title, item.Artist, item.Platform, 0));
+            string key = item.Key;
+            streams[key] = item;
+            byPath.TryAdd(key, new(key, item.Title, item.Artist, item.Album.Length > 0 ? item.Album : item.Platform, item.Duration));
             order.Add(key);
-            if (song == item) selected = key;
         }
-        if (selected == null) return;
-        Queue.Start(selected, order);
+        Queue.Start(song.Key, order);
         OpenCurrent();
+    }
+
+    private void ShowSources(object? sender = null, RoutedEventArgs? e = null)
+    {
+        SettingsPage.IsSelected = true;
+        ScriptUrl.Focus();
+        SourceSettings.BringIntoView();
+    }
+
+    private void RefreshSources()
+    {
+        resolving?.Cancel();
+        int enabled = library.Sources.Count(s => s.Enabled);
+        ManageSources.Content = enabled == 0 ? "添加音源" : $"音源 · {enabled}";
+        SourceHint.Text = enabled == 0 ? "添加 LX 音源后，双击搜索结果即可播放。" : "双击播放，当前音源不可用时自动换源。";
+        ScriptStatus.Text = enabled == 0 ? "尚未启用音源" : $"已启用 {enabled} 个音源，按下方顺序尝试。";
+        ScriptList.ItemsSource = library.Sources.ToList();
+    }
+
+    private async void AddSource(object sender, RoutedEventArgs e)
+    {
+        if (scriptImport != null) return;
+        bool local = sender == ImportScript;
+        string location = ScriptUrl.Text.Trim();
+        if (local)
+        {
+            var picker = new OpenFileDialog { Filter = "LX 音源|*.js", Title = "导入 LX 音源" };
+            if (picker.ShowDialog(this) != true) return;
+            location = picker.FileName;
+        }
+        else if (!Uri.TryCreate(location, UriKind.Absolute, out var uri) || !Online.Valid(uri))
+        {
+            ScriptStatus.Text = "请输入不含账号密码的 HTTPS 脚本地址。";
+            return;
+        }
+        if (MessageBox.Show(this, "要运行并保存这个脚本吗？它可以向外部服务器发送网络请求。请只导入你信任且有权使用的音源。",
+            "添加 LX 音源", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        using var operation = new CancellationTokenSource();
+        scriptImport = operation;
+        SourceImport.IsEnabled = false;
+        ScriptStatus.Text = "正在验证音源…";
+        try
+        {
+            var source = await LxSource.Import(location, local, operation.Token);
+            if (!ready) return;
+            int found = library.Sources.FindIndex(s => s.Script == source.Script);
+            if (found >= 0) library.Sources[found] = source;
+            else library.Sources.Add(source);
+            ScriptUrl.Clear();
+            RefreshSources();
+            Save();
+            ScriptStatus.Text = $"已启用 {source.Name}，可回到「在线音乐」双击播放。";
+        }
+        catch (Exception error)
+        {
+            ScriptStatus.Text = error is InvalidDataException ? error.Message : "无法加载音源，请检查脚本、网络和文件大小（最多 2 MB）。";
+        }
+        finally { SourceImport.IsEnabled = true; scriptImport = null; }
+    }
+
+    private void ToggleSource(object sender, RoutedEventArgs e)
+    {
+        var source = (LxSource)((CheckBox)sender).DataContext;
+        library.Sources[library.Sources.IndexOf(source)] = source with { Enabled = !source.Enabled };
+        RefreshSources();
+        Save();
+    }
+
+    private void RemoveSource(object sender, RoutedEventArgs e)
+    {
+        library.Sources.Remove((LxSource)((Button)sender).DataContext);
+        RefreshSources();
+        Save();
     }
 
     private void GoToSettings(object sender, RoutedEventArgs e)

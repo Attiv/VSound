@@ -13,9 +13,9 @@ static class SourceChecks
     {
         var playlist = Online.Playlist("#EXTM3U\n#EXTINF:23,维音\nsample.mp3\nsample.mp3\nhttp://example.org/a\nfile:///C:/x\nhttps://u:p@host/a",
             new Uri("https://example.org/test/albums.m3u"));
-        Check(playlist.Count == 1 && playlist[0] is { Title: "维音", Stream: true }
-            && playlist[0].Address.AbsoluteUri == "https://example.org/test/sample.mp3", "HTTPS playlist");
-        Check(Online.Playlist("https://example.org/s.flac").Single().Stream, "local playlist");
+        Check(playlist.Count == 1 && playlist[0] is { Title: "维音", Address: not null }
+            && playlist[0].Address!.AbsoluteUri == "https://example.org/test/sample.mp3", "HTTPS playlist");
+        Check(Online.Playlist("https://example.org/s.flac").Single().Address != null, "local playlist");
         foreach (string invalid in new[] { "file:///C:/test.wav", "https://a:b@host/t", "http://example.org/t", "https://localhost/a", "https://example.org/script.js" })
         {
             try
@@ -26,7 +26,7 @@ static class SourceChecks
             catch (InvalidDataException) { }
         }
         string[] samples = [
-            """{"result":{"songs":[{"name":"A","ar":[{"name":"artist"}],"id":7}]}}""",
+            """{"result":{"songs":[{"name":"A","ar":[{"name":"artist"}],"id":7,"dt":92000,"al":{"name":"First"}}]}}""",
             """{"data":{"song":{"list":[{"songname":"B","singer":[{"name":"artist"}],"songmid":"a9"}]}}}""",
             """{'abslist':[{'NAME':'C','ARTIST':'artist','MUSICRID':'MUSIC_123','ALBUM':'A\'s "album"'}]}""",
             """{"data":{"lists":[{"SongName":"D","SingerName":"artist","FileHash":"CD23"}]}}"""
@@ -34,8 +34,9 @@ static class SourceChecks
         for (int i = 0; i < samples.Length; i++)
         {
             var song = Online.Parse(i, samples[i]).Single();
-            Check(song.Artist == "artist" && song.Title[0] == 'A' + i && !song.Stream && song.Address.Scheme == "https", "metadata provider");
+            Check(song.Artist == "artist" && song.Title[0] == 'A' + i && song.Address == null && song.Id.Length > 0, "metadata provider");
         }
+        await CheckLx(root, samples.Select((sample, i) => Online.Parse(i, sample).Single()).ToArray());
         Check(CloudDrive.AuthorizationCode("GET /oauth/callback?state=x&code=A%2BB HTTP/1.1", "x") == "A+B", "callback decoding");
         foreach (string invalid in new[] { "state=y&code=A", "state=x&code=A&code=B", "state=x&code=", "state=x&state=x&code=A" })
             Check(CloudDrive.AuthorizationCode($"GET /oauth/callback?{invalid} HTTP/1.1", "x") == null, "invalid callback");
@@ -59,6 +60,70 @@ static class SourceChecks
             Check(File.ReadAllText(path) == "abc" && !Directory.EnumerateFiles(root, "*.part").Any(), "atomic cache");
         }
         Console.WriteLine("PASS: all four catalogs, HTTPS playlists, OAuth callback, both cloud providers, paging and cache integrity");
+    }
+
+    static async Task CheckLx(string root, OnlineSong[] songs)
+    {
+        const string script = """
+            const { on, send, EVENT_NAMES, request } = lx;
+            send(EVENT_NAMES.inited, {meta:{name:'Fixture'}, sources:{wy:{},tx:{},kg:{},kw:{}}});
+            on(EVENT_NAMES.request, async ({action, source, info:{type, musicInfo:m}}) => {
+              if (action !== 'musicUrl' || type !== '320k' || m.title !== m.name || m.singer !== 'artist') throw Error();
+              if (m.id !== ({wy:m.songId, tx:m.mid, kw:m.rid, kg:m.hash})[source]) throw Error();
+              if (source === 'wy' && (m.interval !== '1:32' || m.album !== 'First')) throw Error();
+              await new Promise(resolve => setTimeout(resolve, 5));
+              return new Promise((resolve, reject) => request('https://library.invalid/resolve', {
+                method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:m.id})},
+                (err, res, body) => err || res.statusCode !== 200 ? reject(err) : resolve(body.url)));
+            });
+            """;
+        var path = Path.Combine(root, "fixture.js");
+        File.WriteAllText(path, script);
+        var source = await LxSource.Import(path, true, default);
+        Check(source.Name == "Fixture", "LX initialization");
+        var state = Path.Combine(root, "lx.json");
+        new Library { Sources = [source, source with { Enabled = false }] }.Save(state);
+        Check(Library.Load(state).Sources.SequenceEqual([source, source with { Enabled = false }]), "LX persistence");
+        using var http = new HttpClient(new FixtureHandler());
+        foreach (var song in songs)
+        {
+            LxSource Handler(string body) => new("Test", "lx.on('request', () => " + body + ")", true);
+            var wrong = Handler("'https://wrong.invalid/audio'");
+            var attempts = new Queue<(OnlineSong, LxSource)>();
+            attempts.Enqueue((song, wrong with { Enabled = false }));
+            attempts.Enqueue((song, Handler("'file:///bad'")));
+            attempts.Enqueue((song, Handler("Promise.reject('no')")));
+            attempts.Enqueue((song, wrong with { Script = "lx.send('inited',{sources:{other:{}}});" + wrong.Script }));
+            attempts.Enqueue((song, source));
+            attempts.Enqueue((song, Handler("'https://backup.invalid/audio'")));
+            var url = await LxSource.Resolve(attempts, default, http);
+            Check(url?.AbsoluteUri == $"https://library.invalid/{song.Id}.wav", $"LX {song.Provider} callback and fallback: {url}");
+            Check((await LxSource.Resolve(attempts, default))?.Host == "backup.invalid", "retry after media failure");
+        }
+        Check(songs[0].Alternative(songs[1] with { Title = "A" }) &&
+            !songs[0].Alternative(songs[1] with { Title = "A", Duration = 120 }), "matching recording");
+        using var cancel = new CancellationTokenSource(100);
+        var pending = new LxSource("wait", "lx.on('request', () => new Promise(r => setTimeout(r,10000)))", true);
+        try
+        {
+            await LxSource.Resolve(new([(songs[0], pending)]), cancel.Token);
+            throw new Exception("canceled LX lookup continued");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        Console.WriteLine("PASS: LX import, preferences, four providers, timers, async HTTPS fixture, fallback and cancellation");
+    }
+
+    sealed class FixtureHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Check(request.RequestUri!.AbsoluteUri == "https://library.invalid/resolve" &&
+                request.Method == HttpMethod.Post && request.Content!.Headers.ContentType?.MediaType == "application/json", "LX HTTP");
+            using var doc = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            string url = $"https://library.invalid/{doc.RootElement.GetProperty("id").GetString()}.wav";
+            await Task.Delay(5, token);
+            return new(HttpStatusCode.OK) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { url })) };
+        }
     }
 
     sealed class DriveHandler(bool google) : HttpMessageHandler

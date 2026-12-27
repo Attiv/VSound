@@ -49,8 +49,8 @@ jobs:
           $notes = @'
           Windows 10（版本 2004 及以上）或 Windows 11 x64。下载 VSound-windows-x64.zip，解压后运行 VSound.exe，无需另装 .NET。
 
-          新增在线音乐、网盘音乐和设置。支持平台歌曲搜索并前往官网、个人 HTTPS 音频和歌单播放、同步文件夹导入、Google Drive 与 Dropbox 授权导入（需配置应用 ID），以及浅色和深色外观。
+          在线音乐现在可以直接在维音里播放，不再跳转网页。进入「在线音乐 → 添加音源」，粘贴可信的 LX 脚本 HTTPS 地址或导入 .js，再搜索并双击歌曲。支持多音源、失败换源、队列和切歌。
 
-          此预览版未签名。不执行 LX 脚本，暂不包含均衡器和歌词。音频格式支持取决于系统解码器。
+          不预装第三方音源。脚本可联网，只导入你信任且有权使用的音源。播放需要 HTTPS 音频链接。此预览版未签名，格式支持取决于系统解码器。
           '@
           gh release create "windows-v$env:VERSION" VSound-windows-x64.zip SHA256SUMS.txt --target $env:GITHUB_SHA --title "VSound Windows x64 $env:VERSION" --prerelease --latest=false --notes $notes

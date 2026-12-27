@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     {
         scan?.Cancel();
         onlineRequest?.Cancel();
+        scriptImport?.Cancel();
         cloudRequest?.Cancel();
         if (ready)
         {

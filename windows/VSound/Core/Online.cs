@@ -6,9 +6,16 @@ using System.Text.Json;
 
 namespace VSound;
 
-sealed record OnlineSong(string Title, string Artist, string Platform, Uri Address, bool Stream = false)
+sealed record OnlineSong(string Title, string Artist, string Platform, Uri? Address = null,
+    string Provider = "", string Id = "", string Album = "", int Duration = 0)
 {
-    public string Action => Stream ? "在维音播放" : "前往官网";
+    public string Key => "stream:" + (Address == null ? $"{Provider}:{Id}" :
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Address.AbsoluteUri))));
+
+    public bool Alternative(OnlineSong other) => other.Provider.Length > 0 && Provider != other.Provider
+        && Title.Equals(other.Title, StringComparison.OrdinalIgnoreCase) && Artist.Length > 0
+        && Artist.Equals(other.Artist, StringComparison.OrdinalIgnoreCase)
+        && (Duration == 0 || other.Duration == 0 || Math.Abs(Duration - other.Duration) <= 5);
 }
 
 static class Online
@@ -38,7 +45,7 @@ static class Online
     private static OnlineSong Stream(Uri uri, string? label)
     {
         var title = string.IsNullOrWhiteSpace(label) ? Uri.UnescapeDataString(Path.GetFileName(uri.AbsolutePath)) : label;
-        return new(string.IsNullOrWhiteSpace(title) ? uri.Host : title, uri.Host, "我的音源", uri, true);
+        return new(string.IsNullOrWhiteSpace(title) ? uri.Host : title, uri.Host, "我的音源", uri);
     }
 
     public static List<OnlineSong> Playlist(string content, Uri? origin = null)
@@ -80,7 +87,7 @@ static class Online
             .Where(i => filter == 0 || i + 1 == filter).Select(Fetch));
         token.ThrowIfCancellationRequested();
         if (groups.All(group => group == null)) throw new InvalidDataException("平台暂不可用，请切换平台或稍后再试。");
-        return (groups.SelectMany(group => group ?? []).DistinctBy(song => song.Address.AbsoluteUri).ToList(),
+        return (groups.SelectMany(group => group ?? []).DistinctBy(song => song.Key).ToList(),
             groups.Count(group => group == null));
     }
 
@@ -103,17 +110,21 @@ static class Online
             string Field(string key) => song.TryGetProperty(key, out var value) ? value.ToString() : "";
             string Names(string key) => song.TryGetProperty(key, out var names)
                 ? string.Join("、", names.EnumerateArray().Select(x => x.GetProperty("name").GetString())) : "";
-            var (name, artist, platform, id, link) = index switch
+            int Seconds(string field, int scale = 1) => int.TryParse(Field(field), out var n) ? Math.Max(0, n / scale) : 0;
+            var (name, artist, platform, provider, id, album, duration) = index switch
             {
-                0 => (Field("name"), Names("ar"), "网易云", Field("id"), "https://music.163.com/#/song?id="),
-                1 => (Field("songname"), Names("singer"), "QQ音乐", Field("songmid"), "https://y.qq.com/n/ryqq/songDetail/"),
-                2 => (Field("NAME").Length > 0 ? Field("NAME") : Field("SONGNAME"), Field("ARTIST"), "酷我",
-                    Field("MUSICRID").Replace("MUSIC_", ""), "https://www.kuwo.cn/play_detail/"),
-                _ => (Field("SongName"), Field("SingerName"), "酷狗", Field("FileHash").Length > 0 ? Field("FileHash") : Field("Hash"),
-                    "https://www.kugou.com/song/#hash=")
+                0 => (Field("name"), Names("ar"), "网易云", "wy", Field("id"),
+                    song.TryGetProperty("al", out var al) && al.ValueKind == JsonValueKind.Object &&
+                    al.TryGetProperty("name", out var title) ? title.ToString() : "", Seconds("dt", 1000)),
+                1 => (Field("songname"), Names("singer"), "QQ音乐", "tx", Field("songmid"), Field("albumname"), Seconds("interval")),
+                2 => (Field("NAME").Length > 0 ? Field("NAME") : Field("SONGNAME"), Field("ARTIST"), "酷我", "kw",
+                    Field("MUSICRID").Replace("MUSIC_", ""), Field("ALBUM"), Seconds("DURATION")),
+                _ => (Field("SongName"), Field("SingerName"), "酷狗", "kg", Field("FileHash").Length > 0 ? Field("FileHash") : Field("Hash"),
+                    Field("AlbumName"), Seconds("Duration"))
             };
             if (string.IsNullOrWhiteSpace(name) || id.Length is 0 or > 128 || !id.All(char.IsAsciiLetterOrDigit)) continue;
-            result.Add(new(WebUtility.HtmlDecode(name), WebUtility.HtmlDecode(artist), platform, new Uri(link + id)));
+            result.Add(new(WebUtility.HtmlDecode(name).Trim(), WebUtility.HtmlDecode(artist).Trim(),
+                platform, null, provider, id, WebUtility.HtmlDecode(album), duration));
         }
         return result;
     }

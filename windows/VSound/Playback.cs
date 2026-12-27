@@ -21,6 +21,7 @@ public partial class MainWindow
     private Track? current;
     private ImageSource? defaultCover;
     private int request;
+    private CancellationTokenSource? resolving;
     private bool opening, playOnOpen, updatingSeek, muted;
 
     private void RestorePlayer()
@@ -74,22 +75,46 @@ public partial class MainWindow
         OpenCurrent();
     }
 
-    private async void OpenCurrent(bool resume = false)
+    private async void OpenCurrent(bool resume = false, Queue<(OnlineSong Song, LxSource Source)>? retries = null)
     {
         if (!ready || Queue.Current == null) return;
+        bool play = retries == null || playOnOpen;
         ReleasePlayer();
         int ticket = request;
         if (!resume) library.Position = 0;
         Track track = byPath[Queue.Current];
         ShowTrack(track);
-        opening = playOnOpen = true;
+        opening = true;
+        playOnOpen = play;
         if (Pages.SelectedIndex == 3) RefreshSongs();
         else UpdateTransport();
         UpdateSelection();
         Status.Text = $"正在打开：{track.Title}";
         try
         {
-            var stream = streams.GetValueOrDefault(track.Path);
+            var song = streams.GetValueOrDefault(track.Path);
+            var stream = song?.Address;
+            if (song != null && stream == null)
+            {
+                Status.Text = retries == null ? $"正在连接音源：{track.Title}" : $"正在切换音源：{track.Title}";
+                if (retries == null)
+                {
+                    var matches = Queue.Tracks.Select(id => streams.GetValueOrDefault(id)).OfType<OnlineSong>()
+                        .Where(song.Alternative).DistinctBy(s => s.Provider).Prepend(song);
+                    retries = new(from candidate in matches from script in library.Sources where script.Enabled select (candidate, script));
+                }
+                else retries = new(retries.Where(attempt => library.Sources.Contains(attempt.Source)));
+                using var operation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                resolving = operation;
+                try { stream = await LxSource.Resolve(retries, operation.Token); }
+                finally { if (resolving == operation) resolving = null; }
+                if (ticket != request) return;
+                if (stream == null)
+                {
+                    Failed("没有可用音源，请检查「设置 → LX 在线音源」");
+                    return;
+                }
+            }
             var file = stream == null ? await StorageFile.GetFileFromPathAsync(track.Path) : null;
             if (ticket != request) return;
             player = new Player { AutoPlay = false, Volume = library.Volume, IsMuted = muted };
@@ -118,9 +143,16 @@ public partial class MainWindow
             player.MediaFailed += (_, failure) => Dispatch(() =>
             {
                 int? code = failure.ExtendedErrorCode?.HResult;
+                if (retries is { Count: > 0 } && code is not (unchecked((int)0xC00D36FA) or unchecked((int)0xC00D4E84)))
+                {
+                    CapturePosition();
+                    OpenCurrent(resume: true, retries);
+                    return;
+                }
                 string reason = code switch
                 {
                     unchecked((int)0xC00D36FA) or unchecked((int)0xC00D4E84) => "请检查 Windows 音频输出设备后重试",
+                    _ when stream != null => "音频链接不可用或系统不支持该格式",
                     _ when !string.IsNullOrWhiteSpace(failure.ErrorMessage) => failure.ErrorMessage,
                     _ => "请检查音频文件和系统解码器"
                 };
@@ -132,7 +164,10 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            if (ticket == request) Failed($"{error.Message} (0x{error.HResult:X8})");
+            if (ticket != request) return;
+            if (error is OperationCanceledException) Failed("音源请求超时或已取消");
+            else if (retries is { Count: > 0 }) OpenCurrent(resume: true, retries);
+            else Failed(track.CanFavorite ? $"{error.Message} (0x{error.HResult:X8})" : "请检查音源和网络连接");
         }
     }
 
@@ -157,6 +192,8 @@ public partial class MainWindow
     private void ReleasePlayer()
     {
         request++;
+        resolving?.Cancel();
+        resolving = null;
         clock.Stop();
         opening = false;
         player?.Dispose();
