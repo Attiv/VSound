@@ -60,6 +60,14 @@ sealed class PlaybackQueue
         return Current = order[Math.Max(0, index - 1)];
     }
 
+    public bool Append(string path)
+    {
+        if (Tracks.Contains(path)) return false;
+        Tracks.Add(path);
+        Shuffled?.Add(path);
+        return true;
+    }
+
     public void PlayNext(string path)
     {
         if (path == Current) return;

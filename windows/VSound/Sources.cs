@@ -11,7 +11,6 @@ namespace VSound;
 
 public partial class MainWindow
 {
-    private readonly Dictionary<string, OnlineSong> streams = [];
     private CancellationTokenSource? scriptImport;
     private CancellationTokenSource? onlineRequest, cloudRequest;
     private CloudDrive? drive;
@@ -125,7 +124,7 @@ public partial class MainWindow
         {
             var (songs, note) = await load(operation.Token);
             if (operation.IsCancellationRequested) return;
-            Results.ItemsSource = songs;
+            Results.ItemsSource = songs.Select(song => byPath.GetValueOrDefault(song.Key) ?? song.ToTrack()).ToList();
             OnlineInfo.Text = (songs.Count == 0 ? "未找到歌曲，请换个关键词" : $"找到 {songs.Count} 首歌曲") + note;
         }
         catch (Exception error) when (!operation.IsCancellationRequested)
@@ -144,11 +143,11 @@ public partial class MainWindow
         }
     }
 
-    private void ResultAction(object sender, RoutedEventArgs e) => ActivateSong((OnlineSong)((Button)sender).DataContext);
+    private void ResultAction(object sender, RoutedEventArgs e) => ActivateSong((Track)((Button)sender).DataContext);
 
     private void ResultKey(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || Results.SelectedItem is not OnlineSong song || Keyboard.FocusedElement is Button) return;
+        if (e.Key != Key.Enter || Results.SelectedItem is not Track song || Keyboard.FocusedElement is Button) return;
         e.Handled = true;
         ActivateSong(song);
     }
@@ -156,28 +155,29 @@ public partial class MainWindow
     private void OpenResult(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left && e.OriginalSource is DependencyObject target &&
-            ItemsControl.ContainerFromElement(Results, target) is DataGridRow { Item: OnlineSong song } &&
+            ItemsControl.ContainerFromElement(Results, target) is DataGridRow { Item: Track song } &&
             Results.CurrentColumn is not DataGridTemplateColumn) ActivateSong(song);
     }
 
-    private void ActivateSong(OnlineSong song)
+    private void ActivateSong(Track song)
     {
-        if (song.Address == null && !library.Sources.Any(s => s.Enabled))
-        {
-            ShowSources();
-            ScriptStatus.Text = "请先添加或启用音源，再回到「在线音乐」播放。";
-            return;
-        }
+        if (!HasSource(song)) return;
         var order = new List<string>();
-        foreach (OnlineSong item in Results.Items)
+        foreach (Track item in Results.Items)
         {
-            string key = item.Key;
-            streams[key] = item;
-            byPath.TryAdd(key, new(key, item.Title, item.Artist, item.Album.Length > 0 ? item.Album : item.Platform, item.Duration));
-            order.Add(key);
+            byPath.TryAdd(item.Path, item);
+            order.Add(item.Path);
         }
-        Queue.Start(song.Key, order);
+        Queue.Start(song.Path, order);
         OpenCurrent();
+    }
+
+    private bool HasSource(Track track)
+    {
+        if (track.Online is not { Address: null } || library.Sources.Any(s => s.Enabled)) return true;
+        ShowSources();
+        ScriptStatus.Text = "请先添加或启用音源，再回来播放。";
+        return false;
     }
 
     private void ShowSources(object? sender = null, RoutedEventArgs? e = null)

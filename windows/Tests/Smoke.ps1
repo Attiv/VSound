@@ -37,7 +37,7 @@ function Snapshot([int]$width, [int]$height, [string]$control = 'PlayAll') {
     $rect = $window.Current.BoundingRectangle
     $button = (Control $control).Current.BoundingRectangle
     if ($button.IsEmpty -or !$rect.Contains($button)) { throw "$control clipped at $width" }
-    foreach ($id in 'OnlinePage', 'CloudPage', 'SettingsPage') {
+    foreach ($id in 'PlaylistPage', 'OnlinePage', 'CloudPage', 'SettingsPage') {
         $item = (Control $id).Current
         if ($item.IsOffscreen -or $item.BoundingRectangle.IsEmpty) { throw "$id hidden at $width" }
     }
@@ -107,6 +107,14 @@ try {
     if ($saved.Tracks.Count -ne 1 -or $saved.Queue.Current -ne $sample) { throw 'Session not saved' }
     if (!$noOutput -and $saved.Recent -notcontains $sample) { throw 'Missing playback history' }
     Write-Host "PASS: launch, WAV import, search, queue persistence and exit. Opened tracks: $($saved.Recent.Count)"
+    # Seed one catalog entry without contacting a music service or needing a script.
+    $id = 'stream:tx:fixture'
+    $saved.OnlineTracks = @(@{
+        Path = $id; Title = 'Catalog fixture'; Artist = 'Artist'; Album = 'Album'; Seconds = 70; Favorite = $false
+        Online = @{ Title = 'Catalog fixture'; Artist = 'Artist'; Platform = 'QQ'; Provider = 'tx'; Id = 'fixture'; Duration = 70 }
+    })
+    $saved.Queue.Tracks += $id
+    [IO.File]::WriteAllText($state, ($saved | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
     $app.Dispose()
     $app = Start-Process -FilePath $Exe -PassThru
     Wait-For { $app.MainWindowTitle -like '*VSound*' -and $app.Responding } 'relaunch'
@@ -115,6 +123,31 @@ try {
     if ((Control 'Status').Current.Name -or (Control 'Seek').Current.IsEnabled) { throw 'Unexpected playback on relaunch' }
     Snapshot 1000 670
     Snapshot 750 540
+    (Control 'QueuePage').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $search = (Control 'Search').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $search.SetValue('Catalog fixture')
+    Wait-For { (Control 'PlayAll').Current.IsEnabled -and (Control 'Favorite').Current.IsEnabled } 'catalog song actions'
+    (Control 'Favorite').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { (Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json).OnlineTracks[0].Favorite } 'catalog favorite saved'
+    (Control 'PlaylistPage').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Wait-For { (Control 'NewList').Current.IsEnabled } 'playlist page'
+    (Control 'NewList').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { (Control 'ListName').Current.IsEnabled } 'new playlist'
+    (Control 'ListName').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Mixed')
+    (Control 'IncludeQueue').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    (Control 'SaveList').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For {
+        $data = Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json
+        $data.Playlists.Count -eq 1 -and $data.Playlists[0].Tracks.Count -eq 2 -and $data.Playlists[0].Tracks[1] -eq $id
+    } 'mixed playlist saved'
+    Snapshot 750 540 'NewList'
+    Snapshot 1000 670 'NewList'
+    (Control 'RenameList').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { (Control 'ListName').Current.IsEnabled } 'rename playlist'
+    (Control 'ListName').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Renamed')
+    (Control 'SaveList').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { (Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json).Playlists[0].Name -eq 'Renamed' } 'playlist renamed'
+    Write-Host 'PASS: favorite a catalog song, save mixed queue as playlist and rename'
     foreach ($page in 'OnlinePage', 'CloudPage', 'SettingsPage') {
         $nav = (Control $page).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
         $nav.Select()
@@ -137,6 +170,18 @@ try {
     Write-Host 'PASS: LX settings shortcut, compact layout and script address validation'
     Write-Host 'PASS: online, cloud and settings navigation and preference persistence'
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Unclean second exit' }
+    $app.Dispose()
+    $app = Start-Process -FilePath $Exe -PassThru
+    Wait-For { $app.MainWindowTitle -like '*VSound*' -and $app.Responding } 'playlist relaunch'
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    Wait-For { (Control 'NowTitle').Current.Name -like '*sample*' } 'mixed queue relaunch'
+    foreach ($page in 'FavoritesPage', 'PlaylistPage') {
+        (Control $page).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        (Control 'Search').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Catalog fixture')
+        Wait-For { (Control 'PlayAll').Current.IsEnabled -and (Control 'AddTrack').Current.IsEnabled } "catalog entry in $page"
+    }
+    if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Unclean third exit' }
+    Write-Host 'PASS: catalog entry restored in favorites and playlist after restart'
     Write-Host 'PASS: favorite, restore without autoplay, both window sizes and clean exit'
 } finally {
     if (!$app.HasExited) { $app.Kill() }

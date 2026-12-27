@@ -43,7 +43,8 @@ public partial class MainWindow : Window
                 "维音", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         if (!IsLoaded) return;
-        byPath = library.Tracks.ToDictionary(track => track.Path, StringComparer.OrdinalIgnoreCase);
+        byPath = library.Tracks.Concat(library.OnlineTracks).ToDictionary(track => track.Path, StringComparer.OrdinalIgnoreCase);
+        ShowPlaylists(library.Playlists.FirstOrDefault());
         if (Pages.SelectedIndex < 0) Pages.SelectedIndex = 0;
         LoadSettings();
         ready = true;
@@ -74,7 +75,7 @@ public partial class MainWindow : Window
     private void Save()
     {
         if (readOnly) return;
-        try { library.Save(StateFile); }
+        try { library.Save(StateFile, byPath.Values); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show($"曲库未保存，原音乐文件不受影响。\n{StateFile}\n{error.Message}",
@@ -93,6 +94,7 @@ public partial class MainWindow : Window
     private void PageChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready || Pages.SelectedIndex < 0) return;
+        PlaylistEditor.Visibility = Visibility.Collapsed;
         Search.Clear();
         RefreshSongs();
     }
@@ -109,8 +111,10 @@ public partial class MainWindow : Window
         OnlinePanel.Visibility = OnlinePage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
         CloudPanel.Visibility = CloudPage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = SettingsPage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
-        LocalSearch.Visibility = CountText.Visibility = PlayAll.Visibility = page < 4 ? Visibility.Visible : Visibility.Collapsed;
-        if (page >= 4)
+        PlaylistBar.Visibility = PlaylistPage.IsSelected && PlaylistEditor.Visibility != Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
+        LocalSearch.Visibility = CountText.Visibility = PlayAll.Visibility = page <= 4 ? Visibility.Visible : Visibility.Collapsed;
+        if (page > 4)
         {
             Songs.Visibility = Empty.Visibility = SelectionActions.Visibility = Visibility.Collapsed;
             return;
@@ -119,9 +123,10 @@ public partial class MainWindow : Window
         SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         IEnumerable<Track> source = page switch
         {
-            1 => library.Tracks.Where(track => track.Favorite),
+            1 => byPath.Values.Where(track => track.Favorite),
             2 => library.Recent.Select(id => byPath[id]),
             3 => Queue.Order.Select(id => byPath[id]),
+            4 => SelectedPlaylist?.Tracks.Select(id => byPath[id]) ?? [],
             _ => library.Tracks
         };
         if (terms.Length != 0) source = source.Where(track => track.Matches(terms));
@@ -136,12 +141,13 @@ public partial class MainWindow : Window
         Songs.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         bool importing = scan != null;
-        EmptyImport.Visibility = library.Tracks.Count == 0 && !importing ? Visibility.Visible : Visibility.Collapsed;
+        EmptyImport.Visibility = page == 0 && library.Tracks.Count == 0 && !importing ? Visibility.Visible : Visibility.Collapsed;
         (EmptyTitle.Text, EmptyHint.Text) = terms.Length > 0 ? ("没有匹配的歌曲", "换个关键词，或按 Esc 清空搜索。") : page switch
         {
             1 => ("收藏喜欢的歌曲", "点一下歌曲旁的爱心，就能在这里找到它。"),
             2 => ("还没有播放记录", "播放过的歌曲会出现在这里。"),
             3 => ("队列还是空的", "双击歌曲开始播放，或选择“下一首播放”。"),
+            4 => (SelectedPlaylist == null ? "新建你的第一份歌单" : "歌单还是空的", "点歌曲旁的「＋」，把本地或在线歌曲加入歌单。"),
             _ => ("把喜欢的音乐留在身边", "拖入音乐文件或文件夹，原文件会留在原处。")
         };
         UpdateSelection();
@@ -156,31 +162,52 @@ public partial class MainWindow : Window
     private void UpdateSelection()
     {
         var selected = Songs.SelectedItem as Track;
-        SelectionActions.Visibility = selected != null && scan == null && Pages.SelectedIndex < 4 ? Visibility.Visible : Visibility.Collapsed;
+        SelectionActions.Visibility = selected != null && scan == null && Pages.SelectedIndex <= 4 ? Visibility.Visible : Visibility.Collapsed;
         UpNext.IsEnabled = selected != null && selected.Path != Queue.Current;
-        Remove.Content = Pages.SelectedIndex == 3 ? "移出队列" : "从曲库移除";
+        Remove.Content = Pages.SelectedIndex switch { 1 => "取消收藏", 2 => "移除记录", 3 => "移出队列", 4 => "从歌单移除", _ => "从曲库移除" };
+        MoveUp.Visibility = MoveDown.Visibility = PlaylistPage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
+        MoveUp.IsEnabled = Search.Text.Length == 0 && Songs.SelectedIndex > 0;
+        MoveDown.IsEnabled = Search.Text.Length == 0 && Songs.SelectedIndex >= 0 && Songs.SelectedIndex < Songs.Items.Count - 1;
     }
 
     private void ToggleFavorite(object sender, RoutedEventArgs e)
     {
-        if (((Button)sender).DataContext is not Track track) return;
+        if (((Button)sender).DataContext is not Track { CanFavorite: true } track) return;
+        byPath.TryAdd(track.Path, track);
         track.Favorite = !track.Favorite;
         if (Pages.SelectedIndex == 1) RefreshSongs();
+        Status.Text = track.Favorite ? $"已收藏：{track.Title}" : $"已取消收藏：{track.Title}";
         Save();
     }
 
     private void PlayNext(object sender, RoutedEventArgs e)
     {
-        if (Songs.SelectedItem is not Track track) return;
-        Queue.PlayNext(track.Path);
+        if (Songs.SelectedItem is Track track) Enqueue(track, true);
+    }
+
+    private void Enqueue(Track track, bool next)
+    {
+        byPath.TryAdd(track.Path, track);
+        if (next) Queue.PlayNext(track.Path);
+        else if (!Queue.Append(track.Path)) { Status.Text = "歌曲已在播放队列中"; return; }
         if (Pages.SelectedIndex == 3) RefreshSongs();
-        Status.Text = $"下一首：{track.Title}";
+        Status.Text = next ? $"下一首：{track.Title}" : $"已加入播放队列：{track.Title}";
         UpdateTransport();
+        Save();
     }
 
     private void RemoveSelected(object sender, RoutedEventArgs e)
     {
-        if (scan != null || Songs.SelectedItem is not Track track) return;
+        if (scan != null || !Songs.IsVisible || Songs.SelectedItem is not Track track) return;
+        if (Pages.SelectedIndex is 1 or 2 or 4)
+        {
+            if (Pages.SelectedIndex == 1) track.Favorite = false;
+            else if (Pages.SelectedIndex == 2) library.Recent.Remove(track.Path);
+            else SelectedPlaylist?.Tracks.Remove(track.Path);
+            RefreshSongs();
+            Save();
+            return;
+        }
         bool queueOnly = Pages.SelectedIndex == 3;
         if (!queueOnly && MessageBox.Show(this, $"从曲库移除《{track.Title}》？原音乐文件不会删除。",
             "维音", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
@@ -195,7 +222,6 @@ public partial class MainWindow : Window
         {
             library.Remove(track);
             byPath.Remove(track.Path);
-            streams.Remove(track.Path);
         }
         RefreshSongs();
         Save();
@@ -321,7 +347,7 @@ public partial class MainWindow : Window
         {
             case (ModifierKeys.Control, Key.OemComma): SettingsPage.IsSelected = true; break;
             case (ModifierKeys.Control, Key.F) when OnlinePage.IsSelected: OnlineQuery.Focus(); OnlineQuery.SelectAll(); break;
-            case (ModifierKeys.Control, Key.F) when Pages.SelectedIndex < 4: Search.Focus(); Search.SelectAll(); break;
+            case (ModifierKeys.Control, Key.F) when Pages.SelectedIndex <= 4: Search.Focus(); Search.SelectAll(); break;
             case (ModifierKeys.None, Key.Escape) when Search.IsKeyboardFocusWithin: Search.Clear(); Songs.Focus(); break;
             case var _ when Keyboard.FocusedElement is TextBoxBase or PasswordBox: return;
             case (ModifierKeys.Control, Key.O): ChooseFiles(sender, e); break;

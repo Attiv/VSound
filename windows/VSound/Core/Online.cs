@@ -9,8 +9,11 @@ namespace VSound;
 sealed record OnlineSong(string Title, string Artist, string Platform, Uri? Address = null,
     string Provider = "", string Id = "", string Album = "", int Duration = 0)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public string Key => "stream:" + (Address == null ? $"{Provider}:{Id}" :
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Address.AbsoluteUri))));
+
+    public Track ToTrack() => new(Key, Title, Artist, Album.Length > 0 ? Album : Platform, Duration) { Online = this };
 
     public bool Alternative(OnlineSong other) => other.Provider.Length > 0 && Provider != other.Provider
         && Title.Equals(other.Title, StringComparison.OrdinalIgnoreCase) && Artist.Length > 0

@@ -34,6 +34,9 @@ for (int round = 0; round < 40; round++)
     Check(queue.Current == null && queue.Order.SequenceEqual(retained), "prune without reshuffling");
 }
 queue.Start("a", ["a"]);
+Check(queue.Append("online") && !queue.Append("online") && queue.Current == "a" && queue.Order.Last() == "online",
+    "append once without interrupting shuffled playback");
+queue.Retain(["a"]);
 Check(queue.Next() == "a", "repeat a single track");
 queue.Repeat = RepeatMode.Off;
 Check(queue.Next() == null, "shuffle without repeat");
@@ -97,6 +100,44 @@ try
     catch (JsonException) { }
     Check(File.ReadAllText(file) == "{broken", "leave invalid state intact");
     Console.WriteLine("PASS: scan, cancellation, search, favorites, saved session, recovery and source safety");
+    string mixedFile = Path.Combine(root, "mixed.json");
+    File.WriteAllText(mixedFile, """{"Tracks":[],"Queue":{"Tracks":["stream:wy:9"],"Current":"stream:wy:9"}}""");
+    var mixed = Library.Load(mixedFile);
+    Check(mixed.Playlists.Count == 0 && mixed.Queue.Current == null, "preview 7 migration without stale streams");
+    mixed.Tracks.Add(track);
+    var catalog = new OnlineSong("Song", "Artist", "QQ音乐", Provider: "tx", Id: "xY7", Album: "Blue", Duration: 90);
+    var favorite = catalog.ToTrack();
+    favorite.Favorite = true;
+    var inList = (catalog with { Id = "list" }).ToTrack();
+    var queued = (catalog with { Id = "queued" }).ToTrack();
+    var recent = (catalog with { Id = "recent" }).ToTrack();
+    var unused = (catalog with { Id = "unused" }).ToTrack();
+    var temporary = Online.Playlist("https://library.invalid/secret?token=never-save").Single().ToTrack();
+    var playlist = new Playlist("Mixed");
+    mixed.Playlists.Add(playlist);
+    Check(playlist.Add(track) && playlist.Add(inList) && !playlist.Add(inList) && !playlist.Add(temporary), "playlist dedup and privacy");
+    playlist.Move(inList.Path, -1);
+    mixed.Played(recent.Path);
+    mixed.Queue.Start(queued.Path, [queued.Path, temporary.Path, song]);
+    mixed.Position = 12;
+    mixed.Save(mixedFile, [track, favorite, inList, queued, recent, unused, temporary]);
+    string json = File.ReadAllText(mixedFile);
+    Check(!json.Contains("never-save") && !json.Contains("unused"), "no ephemeral URL or unrelated search history persisted");
+    var restored = Library.Load(mixedFile);
+    Check(restored.OnlineTracks.Count == 4 && restored.OnlineTracks.Single(t => t.Favorite).Online == catalog,
+        "online favorite restores original LX metadata");
+    Check(restored.Queue.Current == queued.Path && restored.Queue.Order.SequenceEqual([queued.Path, song]) &&
+        restored.Position == 12 && restored.Recent.Single() == recent.Path, "restore mixed queue, progress and history");
+    var savedList = restored.Playlists.Single();
+    Check(savedList.Name == "Mixed" && savedList.Tracks.SequenceEqual([inList.Path, song]), "restore ordered mixed playlist");
+    restored.Remove(restored.Tracks.Single());
+    Check(savedList.Tracks.SequenceEqual([inList.Path]), "remove missing library reference");
+    restored.Playlists.Clear();
+    restored.Save(mixedFile);
+    var afterDelete = Library.Load(mixedFile);
+    Check(afterDelete.OnlineTracks.Count == 3 && afterDelete.OnlineTracks.Any(t => t.Favorite) &&
+        afterDelete.Queue.Current == queued.Path, "delete playlist without losing favorites or queue");
+    Console.WriteLine("PASS: legacy upgrade, online favorites, mixed playlists, queue, recent, cleanup and URL privacy");
     await SourceChecks.Run(root);
 #if WINDOWS
     await AudioCheck.Run();

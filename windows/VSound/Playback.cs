@@ -48,6 +48,8 @@ public partial class MainWindow
     {
         if (current != null) current.IsCurrent = false;
         current = track;
+        NowActions.DataContext = track;
+        NowAdd.IsEnabled = track != null;
         if (current != null) current.IsCurrent = true;
         NowTitle.Text = track?.Title ?? "尚未播放";
         NowTitle.ToolTip = track?.Path;
@@ -70,6 +72,7 @@ public partial class MainWindow
 
     private void PlayTrack(Track track)
     {
+        if (!HasSource(track)) return;
         if (Pages.SelectedIndex == 3) Queue.Current = track.Path;
         else Queue.Start(track.Path, Songs.Items.Cast<Track>().Select(song => song.Path));
         OpenCurrent();
@@ -92,14 +95,14 @@ public partial class MainWindow
         Status.Text = $"正在打开：{track.Title}";
         try
         {
-            var song = streams.GetValueOrDefault(track.Path);
+            var song = track.Online;
             var stream = song?.Address;
             if (song != null && stream == null)
             {
                 Status.Text = retries == null ? $"正在连接音源：{track.Title}" : $"正在切换音源：{track.Title}";
                 if (retries == null)
                 {
-                    var matches = Queue.Tracks.Select(id => streams.GetValueOrDefault(id)).OfType<OnlineSong>()
+                    var matches = Queue.Tracks.Select(id => byPath[id].Online).OfType<OnlineSong>()
                         .Where(song.Alternative).DistinctBy(s => s.Provider).Prepend(song);
                     retries = new(from candidate in matches from script in library.Sources where script.Enabled select (candidate, script));
                 }
@@ -167,7 +170,7 @@ public partial class MainWindow
             if (ticket != request) return;
             if (error is OperationCanceledException) Failed("音源请求超时或已取消");
             else if (retries is { Count: > 0 }) OpenCurrent(resume: true, retries);
-            else Failed(track.CanFavorite ? $"{error.Message} (0x{error.HResult:X8})" : "请检查音源和网络连接");
+            else Failed(track.Online == null ? $"{error.Message} (0x{error.HResult:X8})" : "请检查音源和网络连接");
         }
     }
 
@@ -226,7 +229,7 @@ public partial class MainWindow
             }
             catch (Exception error) { Failed(error.Message); }
         }
-        else if (Queue.Current != null) OpenCurrent(resume: true);
+        else if (Queue.Current != null) { if (HasSource(byPath[Queue.Current])) OpenCurrent(resume: true); }
         else if (Queue.Tracks.Count != 0) Advance(automatic: false);
         else if (Songs.SelectedItem is Track track) PlayTrack(track);
         else PlayFirst(sender, e);

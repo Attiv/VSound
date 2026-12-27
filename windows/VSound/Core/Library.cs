@@ -25,7 +25,8 @@ sealed class Track(string path, string title, string artist, string album, doubl
         set { field = value; PropertyChanged?.Invoke(this, new(nameof(IsCurrent))); }
     }
     [JsonIgnore] public string Duration => Seconds > 0 ? TimeText(Seconds) : "–:–";
-    [JsonIgnore] public bool CanFavorite => !Path.StartsWith("stream:", StringComparison.Ordinal);
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public OnlineSong? Online { get; init; }
+    [JsonIgnore] public bool CanFavorite => Online?.Address == null;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public bool Matches(string[] terms) => terms.All(term =>
@@ -41,10 +42,32 @@ sealed class Track(string path, string title, string artist, string album, doubl
     }
 }
 
+sealed class Playlist(string name)
+{
+    public string Name { get; set; } = name;
+    public List<string> Tracks { get; set; } = [];
+
+    public bool Add(Track track)
+    {
+        if (!track.CanFavorite || Tracks.Contains(track.Path)) return false;
+        Tracks.Add(track.Path);
+        return true;
+    }
+
+    public void Move(string path, int offset)
+    {
+        int index = Tracks.IndexOf(path), target = index + offset;
+        if (index < 0 || target < 0 || target >= Tracks.Count) return;
+        (Tracks[index], Tracks[target]) = (Tracks[target], Tracks[index]);
+    }
+}
+
 sealed class Library
 {
     public static readonly string[] Extensions = [".mp3", ".flac", ".wav", ".m4a", ".m4b", ".aac", ".wma", ".aiff", ".aif", ".ogg", ".opus"];
     public List<Track> Tracks { get; set; } = [];
+    public List<Track> OnlineTracks { get; set; } = [];
+    public List<Playlist> Playlists { get; set; } = [];
     public PlaybackQueue Queue { get; set; } = new();
     public List<string> Recent { get; set; } = [];
     public double Volume { get; set; } = 0.75;
@@ -66,6 +89,7 @@ sealed class Library
     public void Remove(Track track)
     {
         Tracks.Remove(track);
+        foreach (var list in Playlists) list.Tracks.Remove(track.Path);
         Recent.Remove(track.Path);
         Queue.Retain(Queue.Tracks.Where(id => id != track.Path).ToHashSet());
     }
@@ -118,10 +142,16 @@ sealed class Library
         })
             ?? throw new InvalidDataException("空曲库文件");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (state.Tracks.Any(t => t == null || !Path.IsPathFullyQualified(t.Path) || !seen.Add(t.Path)
+        if (state.Tracks.Any(t => t == null || t.Online != null || !Path.IsPathFullyQualified(t.Path) || !seen.Add(t.Path)
             || !Extensions.Contains(Path.GetExtension(t.Path), StringComparer.OrdinalIgnoreCase)))
             throw new InvalidDataException("曲库路径无效或重复");
-        var valid = state.Tracks.Select(t => t.Path).ToHashSet();
+        state.OnlineTracks.RemoveAll(t => t?.Online is not { Address: null, Provider: "wy" or "tx" or "kw" or "kg" } song
+            || song.Id.Length is 0 or > 128 || !song.Id.All(char.IsAsciiLetterOrDigit)
+            || t.Path != song.Key || !seen.Add(t.Path));
+        var valid = state.Tracks.Concat(state.OnlineTracks).Select(t => t.Path).ToHashSet();
+        state.Playlists.RemoveAll(list => list == null || string.IsNullOrWhiteSpace(list.Name));
+        foreach (var list in state.Playlists)
+            list.Tracks = list.Tracks.Where(valid.Contains).Distinct().ToList();
         state.Queue.Retain(valid);
         state.Recent = state.Recent.Where(valid.Contains).Distinct().Take(100).ToList();
         state.Volume = Math.Clamp(state.Volume, 0, 1);
@@ -132,8 +162,12 @@ sealed class Library
         return state;
     }
 
-    public void Save(string file)
+    public void Save(string file, IEnumerable<Track>? known = null)
     {
+        // Only catalog metadata survives a restart. A direct stream URL may contain credentials.
+        var referenced = Queue.Tracks.Concat(Recent).Concat(Playlists.SelectMany(list => list.Tracks)).ToHashSet();
+        OnlineTracks = (known ?? OnlineTracks).Where(t => t.Online is { Address: null }
+            && (t.Favorite || referenced.Contains(t.Path))).ToList();
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         string temp = file + ".tmp";
         using (var stream = File.Create(temp)) JsonSerializer.Serialize(stream, this);
