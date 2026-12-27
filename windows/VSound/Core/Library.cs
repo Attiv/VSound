@@ -25,6 +25,7 @@ sealed class Track(string path, string title, string artist, string album, doubl
         set { field = value; PropertyChanged?.Invoke(this, new(nameof(IsCurrent))); }
     }
     [JsonIgnore] public string Duration => Seconds > 0 ? TimeText(Seconds) : "–:–";
+    [JsonIgnore] public bool CanFavorite => !Path.StartsWith("stream:", StringComparison.Ordinal);
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public bool Matches(string[] terms) => terms.All(term =>
@@ -48,6 +49,11 @@ sealed class Library
     public List<string> Recent { get; set; } = [];
     public double Volume { get; set; } = 0.75;
     public double Position { get; set; }
+    public int Theme { get; set; }
+    public bool ResumePosition { get; set; } = true;
+    public int SearchPlatform { get; set; }
+    public string GoogleClientId { get; set; } = "";
+    public string DropboxKey { get; set; } = "";
 
     public void Played(string path)
     {
@@ -60,34 +66,42 @@ sealed class Library
     {
         Tracks.Remove(track);
         Recent.Remove(track.Path);
-        Queue.Retain(Tracks.Select(t => t.Path).ToHashSet());
+        Queue.Retain(Queue.Tracks.Where(id => id != track.Path).ToHashSet());
     }
 
     public static List<string> FindAudio(IEnumerable<string> input, HashSet<string> known,
                                          CancellationToken cancellation)
     {
         var files = new List<string>();
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint
-        };
-        foreach (var item in input)
+        const FileAttributes pinned = (FileAttributes)0x80000;
+        const FileAttributes recall = (FileAttributes)(0x40000 | 0x400000);
+        var pending = new Stack<FileSystemInfo>();
+        foreach (var item in input.Reverse())
         {
             cancellation.ThrowIfCancellationRequested();
             var path = Path.GetFullPath(item);
-            if (!File.Exists(path) && !Directory.Exists(path)) continue;
-            var attributes = File.GetAttributes(path);
-            if (attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            IEnumerable<string> entries = attributes.HasFlag(FileAttributes.Directory)
-                ? Directory.EnumerateFiles(path, "*", options) : [path];
-            foreach (string file in entries)
+            if (Directory.Exists(path)) pending.Push(new DirectoryInfo(path));
+            else if (File.Exists(path)) pending.Push(new FileInfo(path));
+        }
+        var options = new EnumerationOptions { IgnoreInaccessible = true };
+        while (pending.TryPop(out var entry))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var flags = entry.Attributes;
+            if ((flags & (FileAttributes.Offline | recall)) != 0) continue;
+            // Pinned cloud files can be reparse points without being links.
+            if (flags.HasFlag(FileAttributes.ReparsePoint) &&
+                (!OperatingSystem.IsWindows() || !flags.HasFlag(pinned) || entry.LinkTarget != null)) continue;
+            if (entry is DirectoryInfo folder)
             {
-                cancellation.ThrowIfCancellationRequested();
-                if (Extensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase) && known.Add(file))
-                    files.Add(file);
+                foreach (var child in folder.EnumerateFileSystemInfos("*", options))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    pending.Push(child);
+                }
             }
+            else if (Extensions.Contains(entry.Extension, StringComparer.OrdinalIgnoreCase) && known.Add(entry.FullName))
+                files.Add(entry.FullName);
         }
         return files;
     }
@@ -110,7 +124,9 @@ sealed class Library
         state.Queue.Retain(valid);
         state.Recent = state.Recent.Where(valid.Contains).Distinct().Take(100).ToList();
         state.Volume = Math.Clamp(state.Volume, 0, 1);
-        state.Position = state.Queue.Current == null ? 0 : Math.Max(0, state.Position);
+        state.Position = !state.ResumePosition || state.Queue.Current == null ? 0 : Math.Max(0, state.Position);
+        state.Theme = Math.Clamp(state.Theme, 0, 2);
+        state.SearchPlatform = Math.Clamp(state.SearchPlatform, 0, 4);
         return state;
     }
 

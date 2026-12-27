@@ -45,6 +45,7 @@ public partial class MainWindow : Window
         if (!IsLoaded) return;
         byPath = library.Tracks.ToDictionary(track => track.Path, StringComparer.OrdinalIgnoreCase);
         if (Pages.SelectedIndex < 0) Pages.SelectedIndex = 0;
+        LoadSettings();
         ready = true;
         Volume.Value = library.Volume;
         RefreshSongs();
@@ -56,6 +57,8 @@ public partial class MainWindow : Window
     private void WindowClosed(object? sender, EventArgs e)
     {
         scan?.Cancel();
+        onlineRequest?.Cancel();
+        cloudRequest?.Cancel();
         if (ready)
         {
             CapturePosition();
@@ -89,7 +92,7 @@ public partial class MainWindow : Window
 
     private void PageChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ready) return;
+        if (!ready || Pages.SelectedIndex < 0) return;
         Search.Clear();
         RefreshSongs();
     }
@@ -103,6 +106,15 @@ public partial class MainWindow : Window
     {
         int page = Pages.SelectedIndex;
         Heading.Text = (string)((ListBoxItem)Pages.SelectedItem).Tag;
+        OnlinePanel.Visibility = OnlinePage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
+        CloudPanel.Visibility = CloudPage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = SettingsPage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
+        LocalSearch.Visibility = CountText.Visibility = PlayAll.Visibility = page < 4 ? Visibility.Visible : Visibility.Collapsed;
+        if (page >= 4)
+        {
+            Songs.Visibility = Empty.Visibility = SelectionActions.Visibility = Visibility.Collapsed;
+            return;
+        }
         string[] terms = Search.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         IEnumerable<Track> source = page switch
@@ -144,7 +156,7 @@ public partial class MainWindow : Window
     private void UpdateSelection()
     {
         var selected = Songs.SelectedItem as Track;
-        SelectionActions.Visibility = selected != null && scan == null ? Visibility.Visible : Visibility.Collapsed;
+        SelectionActions.Visibility = selected != null && scan == null && Pages.SelectedIndex < 4 ? Visibility.Visible : Visibility.Collapsed;
         UpNext.IsEnabled = selected != null && selected.Path != Queue.Current;
         Remove.Content = Pages.SelectedIndex == 3 ? "移出队列" : "从曲库移除";
     }
@@ -183,6 +195,7 @@ public partial class MainWindow : Window
         {
             library.Remove(track);
             byPath.Remove(track.Path);
+            streams.Remove(track.Path);
         }
         RefreshSongs();
         Save();
@@ -222,10 +235,11 @@ public partial class MainWindow : Window
 
     private void CancelImport(object sender, RoutedEventArgs e) => scan?.Cancel();
 
-    private async Task Import(string[] paths, bool play = false)
+    private async Task Import(string[] paths, bool play = false, Dictionary<string, string>? cloudNames = null)
     {
         using var cancellation = new CancellationTokenSource();
         scan = cancellation;
+        UpdateCloudControls();
         AddFiles.IsEnabled = AddFolder.IsEnabled = false;
         EmptyImport.Visibility = SelectionActions.Visibility = Visibility.Collapsed;
         CancelScan.Visibility = Visibility.Visible;
@@ -245,7 +259,7 @@ public partial class MainWindow : Window
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (tracks.Count % 20 == 0) progress.Report($"读取歌曲信息  {tracks.Count} / {files.Count}");
-                    tracks.Add(await ReadTrack(file));
+                    tracks.Add(await ReadTrack(file, cloudNames?.GetValueOrDefault(file)));
                 }
                 return tracks;
             });
@@ -275,20 +289,21 @@ public partial class MainWindow : Window
         finally
         {
             scan = null;
+            UpdateCloudControls();
             CancelScan.Visibility = Visibility.Collapsed;
             AddFiles.IsEnabled = AddFolder.IsEnabled = true;
             if (ready) RefreshSongs();
         }
     }
 
-    private static async Task<Track> ReadTrack(string path)
+    private static async Task<Track> ReadTrack(string path, string? cloudName)
     {
-        string title = Path.GetFileNameWithoutExtension(path);
+        string title = Path.GetFileNameWithoutExtension(cloudName ?? path);
         try
         {
             var file = await StorageFile.GetFileFromPathAsync(path);
             var info = await file.Properties.GetMusicPropertiesAsync();
-            return new(path, string.IsNullOrWhiteSpace(info.Title) ? title : info.Title,
+            return new(path, string.IsNullOrWhiteSpace(info.Title) || info.Title == Path.GetFileNameWithoutExtension(path) ? title : info.Title,
                 string.IsNullOrWhiteSpace(info.Artist) ? "未知歌手" : info.Artist,
                 string.IsNullOrWhiteSpace(info.Album) ? "未知专辑" : info.Album, info.Duration.TotalSeconds);
         }
@@ -304,12 +319,15 @@ public partial class MainWindow : Window
         if (!ready) return;
         switch (Keyboard.Modifiers, e.Key)
         {
-            case (ModifierKeys.Control, Key.F): Search.Focus(); Search.SelectAll(); break;
+            case (ModifierKeys.Control, Key.OemComma): SettingsPage.IsSelected = true; break;
+            case (ModifierKeys.Control, Key.F) when OnlinePage.IsSelected: OnlineQuery.Focus(); OnlineQuery.SelectAll(); break;
+            case (ModifierKeys.Control, Key.F) when Pages.SelectedIndex < 4: Search.Focus(); Search.SelectAll(); break;
+            case (ModifierKeys.None, Key.Escape) when Search.IsKeyboardFocusWithin: Search.Clear(); Songs.Focus(); break;
+            case var _ when Keyboard.FocusedElement is TextBoxBase or PasswordBox: return;
             case (ModifierKeys.Control, Key.O): ChooseFiles(sender, e); break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.O): ChooseFolder(sender, e); break;
             case (ModifierKeys.Control, Key.Left): Previous(sender, e); break;
             case (ModifierKeys.Control, Key.Right): Next(sender, e); break;
-            case (ModifierKeys.None, Key.Escape) when Search.IsKeyboardFocusWithin: Search.Clear(); Songs.Focus(); break;
             case (ModifierKeys.None, Key.Space) when !Search.IsKeyboardFocusWithin && e.OriginalSource is not ButtonBase:
                 if (!e.IsRepeat) PlayPause(sender, e);
                 break;

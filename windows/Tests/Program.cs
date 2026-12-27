@@ -72,11 +72,18 @@ try
     state.Played(song);
     state.Position = 12.5;
     state.Volume = 0.35;
+    state.Theme = 2;
+    state.SearchPlatform = 3;
+    state.GoogleClientId = "public-id";
     state.Save(file);
     var loaded = Library.Load(file);
+    Check(loaded.Theme == 2 && loaded.SearchPlatform == 3 && loaded.GoogleClientId == "public-id", "restore preferences");
     Check(loaded.Tracks[0].Favorite && !loaded.Tracks[0].IsCurrent && loaded.Tracks[0].Title == "风", "restore track and favorite");
     Check(loaded.Queue.Current == song && loaded.Queue.Order.SequenceEqual(state.Queue.Order), "restore queue");
     Check(loaded.Recent.SequenceEqual([song, other]) && loaded.Position == 12.5 && loaded.Volume == 0.35, "restore session");
+    loaded.ResumePosition = false;
+    loaded.Save(file);
+    Check(Library.Load(file).Position == 0, "disable resume");
     loaded.Remove(loaded.Tracks[0]);
     loaded.Save(file);
     Check(Library.Load(file).Queue.Current == null && Library.Load(file).Tracks.Count == 1, "remove from library");
@@ -90,11 +97,17 @@ try
     catch (JsonException) { }
     Check(File.ReadAllText(file) == "{broken", "leave invalid state intact");
     Console.WriteLine("PASS: scan, cancellation, search, favorites, saved session, recovery and source safety");
+    await SourceChecks.Run(root);
 #if WINDOWS
     await AudioCheck.Run(root);
 #endif
 }
 finally
 {
-    Directory.Delete(root, true);
+    // Media Foundation may release the last file handle just after the transcode completes.
+    for (int attempt = 0; ; attempt++)
+    {
+        try { Directory.Delete(root, true); break; }
+        catch (IOException) when (attempt < 10) { await Task.Delay(150); }
+    }
 }

@@ -7,6 +7,17 @@
         PreviewKeyDown="HandleKey" AllowDrop="True" PreviewDragOver="DragFiles" PreviewDrop="DropFiles">
     <Window.Resources>
         <FontFamily x:Key="Symbols">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,16,0,8" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Opacity" Value="0.78" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Margin" Value="0,6,0,8" />
+        </Style>
         <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="FontFamily" Value="{StaticResource Symbols}" />
             <Setter Property="FontSize" Value="16" />
@@ -42,14 +53,14 @@
         </Grid.ColumnDefinitions>
 
         <DockPanel Background="#0C808080" LastChildFill="True">
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="20,20,0,18">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="20,12,0,10">
                 <Image Source="Record.png" Width="42" Height="42" />
                 <StackPanel Margin="12,0,0,0">
                     <TextBlock Text="维音" FontSize="22" FontWeight="SemiBold" />
                     <TextBlock Text="V S O U N D" FontSize="10" Opacity="0.74" />
                 </StackPanel>
             </StackPanel>
-            <StackPanel DockPanel.Dock="Bottom" Margin="16,12,16,18">
+            <StackPanel DockPanel.Dock="Bottom" Margin="16,8,16,10">
                 <Button x:Name="AddFiles" Content="添加文件" HorizontalAlignment="Stretch" Height="36"
                         ToolTip="选择音频文件 (Ctrl+O)" Click="ChooseFiles" />
                 <Button x:Name="AddFolder" Content="添加文件夹" HorizontalAlignment="Stretch" Height="36"
@@ -60,17 +71,31 @@
             <ListBox x:Name="Pages" BorderThickness="0" Background="Transparent" Margin="10,0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="资料库"
                      SelectionChanged="PageChanged" SelectedIndex="0">
-                <ListBoxItem Tag="所有歌曲" AutomationProperties.Name="所有歌曲" Height="44">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <Setter Property="Height" Value="38" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBoxItem Tag="所有歌曲" AutomationProperties.Name="所有歌曲">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8D6;" /><TextBlock Text="所有歌曲" /></StackPanel>
                 </ListBoxItem>
-                <ListBoxItem Tag="我的收藏" AutomationProperties.Name="我的收藏" Height="44">
+                <ListBoxItem Tag="我的收藏" AutomationProperties.Name="我的收藏">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEB51;" /><TextBlock Text="我的收藏" /></StackPanel>
                 </ListBoxItem>
-                <ListBoxItem Tag="最近播放" AutomationProperties.Name="最近播放" Height="44">
+                <ListBoxItem Tag="最近播放" AutomationProperties.Name="最近播放">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE81C;" /><TextBlock Text="最近播放" /></StackPanel>
                 </ListBoxItem>
-                <ListBoxItem Tag="播放队列" AutomationProperties.Name="播放队列" Height="44">
+                <ListBoxItem Tag="播放队列" AutomationProperties.Name="播放队列">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8FD;" /><TextBlock Text="播放队列" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem x:Name="OnlinePage" Tag="在线音乐" AutomationProperties.Name="在线音乐" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE774;" /><TextBlock Text="在线音乐" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem x:Name="CloudPage" Tag="网盘音乐" AutomationProperties.Name="网盘音乐">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE753;" /><TextBlock Text="网盘音乐" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem x:Name="SettingsPage" Tag="设置" AutomationProperties.Name="设置" ToolTip="设置 (Ctrl+,)">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE713;" /><TextBlock Text="设置" /></StackPanel>
                 </ListBoxItem>
             </ListBox>
         </DockPanel>
@@ -91,7 +116,7 @@
                     <TextBlock x:Name="Heading" Text="所有歌曲" FontSize="26" FontWeight="SemiBold" />
                     <TextBlock x:Name="CountText" FontSize="12" Opacity="0.74" Margin="1,3,0,0" />
                 </StackPanel>
-                <Grid Grid.Column="1" MaxWidth="340" Margin="16,0" VerticalAlignment="Center">
+                <Grid x:Name="LocalSearch" Grid.Column="1" MaxWidth="340" Margin="16,0" VerticalAlignment="Center">
                     <TextBox x:Name="Search" Padding="32,6,10,6" VerticalContentAlignment="Center" Height="36"
                              AutomationProperties.Name="搜索歌曲、歌手或专辑" TextChanged="SearchChanged" />
                     <TextBlock IsHitTestVisible="False" FontFamily="{StaticResource Symbols}" Text="&#xE721;"
@@ -137,7 +162,7 @@
                     <DataGridTemplateColumn x:Name="FavoriteColumn" Header="收藏" Width="60" CanUserSort="False">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <Button Click="ToggleFavorite" AutomationProperties.AutomationId="Favorite">
+                                <Button Click="ToggleFavorite" AutomationProperties.AutomationId="Favorite" IsEnabled="{Binding CanFavorite}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
                                             <Setter Property="Content" Value="&#xEB51;" />
@@ -165,6 +190,138 @@
                         Margin="0,20,0,0" Height="38" HorizontalAlignment="Center" Click="ChooseFolder" />
             </StackPanel>
 
+            <Grid Grid.Row="1" x:Name="OnlinePanel" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <DockPanel>
+                    <Button x:Name="FindOnline" DockPanel.Dock="Right" Margin="8,0,0,0" Click="SearchOnline"
+                            Content="搜索" Style="{DynamicResource AccentButtonStyle}" />
+                    <TextBox x:Name="OnlineQuery" MaxLength="160" AutomationProperties.Name="搜索歌名或歌手"
+                             KeyDown="OnlineKey" VerticalContentAlignment="Center" />
+                </DockPanel>
+                <TextBlock Grid.Row="1" x:Name="OnlineInfo" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
+                <DataGrid x:Name="Results" Grid.Row="2" HeadersVisibility="Column" GridLinesVisibility="None"
+                          Background="Transparent" BorderThickness="0" SelectionMode="Single" SelectionUnit="FullRow"
+                          AutoGenerateColumns="False" IsReadOnly="True" RowHeight="46" KeyDown="ResultKey"
+                          MouseDoubleClick="OpenResult" AutomationProperties.Name="在线搜索结果">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="歌曲" Width="2*" Binding="{Binding Title}" ElementStyle="{StaticResource CellText}"/>
+                        <DataGridTextColumn Header="歌手" Width="*" Binding="{Binding Artist}" ElementStyle="{StaticResource CellText}"/>
+                        <DataGridTextColumn Header="来源" Width="88" Binding="{Binding Platform}" ElementStyle="{StaticResource CellText}"/>
+                        <DataGridTemplateColumn Width="112">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate><Button Content="{Binding Action}" Click="ResultAction" HorizontalAlignment="Center" VerticalAlignment="Center" /></DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <StackPanel Grid.Row="2" x:Name="OnlineEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock FontFamily="{StaticResource Symbols}" Text="&#xE774;" FontSize="38" HorizontalAlignment="Center"/>
+                    <TextBlock Text="搜索歌曲或歌手" Style="{StaticResource Section}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="平台歌曲在官网打开，你的音频链接可在维音中播放。" Style="{StaticResource Hint}"/>
+                </StackPanel>
+                <StackPanel Grid.Row="3">
+                    <TextBlock Text="我的在线音源" Style="{StaticResource Section}"/>
+                    <DockPanel>
+                        <Button x:Name="LoadSource" Content="打开链接" DockPanel.Dock="Right" Click="OpenSource" Margin="8,0,0,0"/>
+                        <Button x:Name="LoadList" Content="导入歌单" DockPanel.Dock="Right" Click="OpenPlaylist" Margin="8,0,0,0"/>
+                        <TextBox x:Name="SourceUrl" MaxLength="4096" AutomationProperties.Name="HTTPS 音频或歌单地址"
+                                 VerticalContentAlignment="Center" KeyDown="OnlineKey"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="粘贴有权使用的 HTTPS 音频、M3U 或 M3U8 地址。链接只在本次使用期间保留。"/>
+                </StackPanel>
+            </Grid>
+
+            <DockPanel Grid.Row="1" x:Name="CloudPanel" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <DockPanel>
+                        <Button x:Name="SyncedFolder" Content="添加同步文件夹" DockPanel.Dock="Right" Click="ChooseFolder"/>
+                        <TextBlock Text="已同步到电脑" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="选择 OneDrive、Google Drive 或 Dropbox 中已设为离线可用的音乐目录。"/>
+                    <Separator Margin="0,8,0,0"/>
+                    <TextBlock Text="连接网盘账号" Style="{StaticResource Section}"/>
+                    <WrapPanel x:Name="ConnectBar">
+                        <Button Content="Google Drive" x:Name="GoogleConnect" Click="ConnectDrive" Margin="0,0,8,0"/>
+                        <Button Content="Dropbox" x:Name="DropboxConnect" Click="ConnectDrive" Margin="0,0,8,0"/>
+                        <Button Content="配置应用 ID" Click="GoToSettings"/>
+                    </WrapPanel>
+                    <WrapPanel x:Name="CloudActions" Visibility="Collapsed">
+                        <Button Content="上一级" x:Name="CloudUp" Click="ParentFolder" Margin="0,0,8,0"/>
+                        <Button Content="导入当前目录" Click="DownloadFolder" Margin="0,0,8,0"/>
+                        <Button Content="断开连接" Click="DisconnectDrive"/>
+                    </WrapPanel>
+                    <Button x:Name="StopCloud" HorizontalAlignment="Left" Content="取消" Visibility="Collapsed" Click="CancelDrive"/>
+                    <TextBlock Style="{StaticResource Hint}" x:Name="CloudInfo" AutomationProperties.LiveSetting="Polite"
+                               Text="在浏览器中授权只读访问。导入的音乐会下载至本机，退出维音后需重新授权。"/>
+                </StackPanel>
+                <ListBox x:Name="CloudList" Visibility="Collapsed" AutomationProperties.Name="网盘文件"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
+                         KeyDown="CloudKey" MouseDoubleClick="OpenCloudItem">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="2,4">
+                                <Button DockPanel.Dock="Right" Click="CloudItemAction" Margin="8,0,0,0">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Setter Property="Content" Value="导入"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Folder}" Value="True"><Setter Property="Content" Value="打开"/></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <TextBlock Text="{Binding Kind}" Opacity="0.7" Width="66" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <ScrollViewer Grid.Row="1" x:Name="SettingsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,14,16" MaxWidth="680" HorizontalAlignment="Left">
+                    <TextBlock Style="{StaticResource Section}" Text="外观与播放" Margin="0,0,0,10"/>
+                    <DockPanel>
+                        <ComboBox x:Name="Appearance" Width="164" DockPanel.Dock="Right" SelectionChanged="ChangeSettings" AutomationProperties.Name="外观">
+                            <ComboBoxItem Content="跟随系统"/><ComboBoxItem Content="浅色"/><ComboBoxItem Content="深色"/>
+                        </ComboBox>
+                        <TextBlock Text="外观" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <CheckBox x:Name="Resume" Content="启动时恢复上次播放位置，保持暂停" Margin="0,8,0,4" Click="ChangeSettings"/>
+                    <Separator Margin="0,12,0,0"/>
+                    <TextBlock Style="{StaticResource Section}" Text="在线音乐"/>
+                    <DockPanel>
+                        <ComboBox x:Name="Platform" Width="164" DockPanel.Dock="Right" SelectionChanged="ChangeSettings" AutomationProperties.Name="搜索平台">
+                            <ComboBoxItem Content="全部平台"/><ComboBoxItem Content="网易云"/>
+                            <ComboBoxItem Content="QQ音乐"/><ComboBoxItem Content="酷我"/><ComboBoxItem Content="酷狗"/>
+                        </ComboBox>
+                        <TextBlock Text="搜索平台" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="只有点击搜索或按回车时，才会将关键词发送到所选平台。"/>
+                    <Separator Margin="0,8,0,0"/>
+                    <TextBlock x:Name="CloudSettings" Style="{StaticResource Section}" Text="网盘授权"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="没有应用 ID 时，可直接在网盘音乐中添加已同步的文件夹。"/>
+                    <TextBlock Text="Google Drive · 桌面应用 Client ID"/>
+                    <TextBox x:Name="GoogleId" MaxLength="256" Margin="0,4,0,10" AutomationProperties.Name="Google Client ID"/>
+                    <TextBlock Text="Google Client Secret（可选，仅本次授权）"/>
+                    <PasswordBox x:Name="GoogleSecret" MaxLength="256" Margin="0,4,0,10" AutomationProperties.Name="Google Client Secret"/>
+                    <TextBlock Text="Dropbox · App key"/>
+                    <TextBox x:Name="DropboxId" MaxLength="256" Margin="0,4,0,10" AutomationProperties.Name="Dropbox App key"/>
+                    <Button Content="保存配置并进入网盘" Click="SaveDriveSettings" HorizontalAlignment="Left"/>
+                    <Separator Margin="0,18,0,0"/>
+                    <TextBlock Style="{StaticResource Section}" Text="本地数据"/>
+                    <WrapPanel>
+                        <Button Content="打开数据目录" Click="OpenDataFolder" Margin="0,0,8,0"/>
+                        <Button Content="清空最近播放" Click="ClearRecent"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="VersionLabel" Style="{StaticResource Hint}"/>
+                </StackPanel>
+            </ScrollViewer>
             <DockPanel Grid.Row="2" Margin="0,10,0,0" MinHeight="34">
                 <StackPanel DockPanel.Dock="Right" x:Name="SelectionActions" Orientation="Horizontal">
                     <Button x:Name="UpNext" Content="下一首播放" Click="PlayNext" Margin="8,0,0,0" />

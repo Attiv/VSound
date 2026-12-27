@@ -29,21 +29,21 @@ function Control([string]$id) {
     $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
 }
 
-function Snapshot([int]$width, [int]$height) {
+function Snapshot([int]$width, [int]$height, [string]$control = 'PlayAll') {
     $transform = $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
     $transform.Resize($width, $height)
     $transform.Move(0, 0)
     Start-Sleep -Milliseconds 450
     $rect = $window.Current.BoundingRectangle
-    $button = (Control 'PlayAll').Current.BoundingRectangle
-    if ($button.IsEmpty -or !$rect.Contains($button)) { throw "Play button clipped at $width" }
+    $button = (Control $control).Current.BoundingRectangle
+    if ($button.IsEmpty -or !$rect.Contains($button)) { throw "$control clipped at $width" }
     # The invisible resize border extends beyond the app surface on Windows.
     $rect.Inflate(-10, -10)
     try {
         $bitmap = [System.Drawing.Bitmap]::new([int]$rect.Width, [int]$rect.Height)
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
         $graphics.CopyFromScreen([int]$rect.X, [int]$rect.Y, 0, 0, $bitmap.Size)
-        $bitmap.Save((Join-Path $env:RUNNER_TEMP "VSound-$width.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Save((Join-Path $env:RUNNER_TEMP "VSound-$control-$width.png"), [System.Drawing.Imaging.ImageFormat]::Png)
     } catch { Write-Warning "No interactive screen: $_" }
     finally {
         if ($graphics) { $graphics.Dispose() }
@@ -111,6 +111,17 @@ try {
     if ((Control 'Status').Current.Name -or (Control 'Seek').Current.IsEnabled) { throw 'Unexpected playback on relaunch' }
     Snapshot 1000 670
     Snapshot 750 540
+    foreach ($page in 'OnlinePage', 'CloudPage', 'SettingsPage') {
+        $nav = (Control $page).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        $nav.Select()
+        $button = @{ OnlinePage = 'FindOnline'; CloudPage = 'SyncedFolder'; SettingsPage = 'Resume' }[$page]
+        Wait-For { (Control $button).Current.IsEnabled } $page
+        Snapshot 1000 670 $button
+        Snapshot 750 540 $button
+    }
+    (Control 'Resume').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-For { (Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json).ResumePosition -eq $false } 'save settings'
+    Write-Host 'PASS: online, cloud and settings navigation and preference persistence'
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Unclean second exit' }
     Write-Host 'PASS: favorite, restore without autoplay, both window sizes and clean exit'
 } finally {

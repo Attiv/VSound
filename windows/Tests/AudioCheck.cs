@@ -30,13 +30,21 @@ static class AudioCheck
 
         // Exercise real codecs without requiring speakers on hosted Windows machines.
         var wav = await StorageFile.GetFileFromPathAsync(sample);
-        var folder = await StorageFolder.GetFolderFromPathAsync(root);
-        var mp3 = await folder.CreateFileAsync("音频 #2.mp3");
+        var path = Path.Combine(root, "音频 #2.mp3");
         var transcoder = new MediaTranscoder { AlwaysReencode = true };
-        var encode = await transcoder.PrepareFileTranscodeAsync(wav, mp3,
-            MediaEncodingProfile.CreateMp3(AudioEncodingQuality.Medium));
-        if (!encode.CanTranscode) throw new InvalidOperationException($"MP3 encoder: {encode.FailureReason}");
-        await encode.TranscodeAsync();
+        using (var pcm = await wav.OpenReadAsync())
+        using (var encoded = new InMemoryRandomAccessStream())
+        {
+            var encode = await transcoder.PrepareStreamTranscodeAsync(pcm, encoded,
+                MediaEncodingProfile.CreateMp3(AudioEncodingQuality.Medium));
+            if (!encode.CanTranscode) throw new InvalidOperationException($"MP3 encoder: {encode.FailureReason}");
+            await encode.TranscodeAsync();
+            encoded.Seek(0);
+            using var input = encoded.AsStreamForRead();
+            using var file = File.Create(path);
+            await input.CopyToAsync(file);
+        }
+        var mp3 = await StorageFile.GetFileFromPathAsync(path);
 
         foreach (var file in new[] { wav, mp3 })
         {

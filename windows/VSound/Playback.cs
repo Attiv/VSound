@@ -89,7 +89,8 @@ public partial class MainWindow
         Status.Text = $"正在打开：{track.Title}";
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(track.Path);
+            var stream = streams.GetValueOrDefault(track.Path);
+            var file = stream == null ? await StorageFile.GetFileFromPathAsync(track.Path) : null;
             if (ticket != request) return;
             player = new Player { AutoPlay = false, Volume = library.Volume, IsMuted = muted };
             // WinRT events arrive off-thread and may outlive a fast track switch.
@@ -125,9 +126,9 @@ public partial class MainWindow
                 };
                 Failed(code == null ? reason : $"{reason} (0x{code:X8})");
             });
-            source = MediaSource.CreateFromStorageFile(file);
+            source = stream == null ? MediaSource.CreateFromStorageFile(file!) : MediaSource.CreateFromUri(stream);
             player.Source = source;
-            await ReadCover(file, ticket);
+            if (file != null) await ReadCover(file, ticket);
         }
         catch (Exception error)
         {
