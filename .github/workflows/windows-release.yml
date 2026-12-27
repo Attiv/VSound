@@ -32,7 +32,7 @@ jobs:
           Expand-Archive $zip -DestinationPath unpacked
           if ((Get-FileHash dist/VSound.exe).Hash -ne (Get-FileHash unpacked/VSound.exe).Hash) { throw 'ZIP validation failed' }
           $digest = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$digest  $zip" | Set-Content -Encoding ascii SHA256SUMS.txt
+          "$digest  $zip`n" | Set-Content -NoNewline -Encoding ascii SHA256SUMS.txt
       - name: Launch the packaged app and check its UI
         shell: powershell
         run: ./windows/Tests/Smoke.ps1 -Exe (Resolve-Path unpacked/VSound.exe).Path

@@ -109,7 +109,7 @@
                       VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="歌曲列表"
                       SelectionChanged="SongSelected" MouseDoubleClick="OpenRow">
                 <DataGrid.Columns>
-                    <DataGridTemplateColumn Header="歌曲 / 歌手" Width="2*" SortMemberPath="Title">
+                    <DataGridTemplateColumn x:Name="TitleColumn" Header="歌曲 / 歌手" Width="2*" MinWidth="180" SortMemberPath="Title">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid Margin="10,0" ToolTip="{Binding Path}">

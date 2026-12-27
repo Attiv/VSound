@@ -80,7 +80,11 @@ public partial class MainWindow : Window
 
     private void WindowResized(object sender, SizeChangedEventArgs e)
     {
-        if (AlbumColumn != null) AlbumColumn.Visibility = ActualWidth >= 880 ? Visibility.Visible : Visibility.Collapsed;
+        if (AlbumColumn == null) return;
+        bool wide = ActualWidth >= 880;
+        if (wide == (AlbumColumn.Visibility == Visibility.Visible)) return;
+        AlbumColumn.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        TitleColumn.Width = new DataGridLength(wide ? 2 : 1, DataGridLengthUnitType.Star);
     }
 
     private void PageChanged(object sender, SelectionChangedEventArgs e)

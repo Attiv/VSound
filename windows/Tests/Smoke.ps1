@@ -6,6 +6,9 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or (Test-Path $state)) {
     throw 'The UI check requires a clean hosted runner, not a personal library.'
 }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Get-Service AudioEndpointBuilder, Audiosrv | Format-Table Name, Status, StartType
+if ((Get-Service Audiosrv).Status -ne 'Running') { Start-Service Audiosrv -ErrorAction Continue }
+Write-Host "Windows sound devices: $(@(Get-CimInstance Win32_SoundDevice).Count)"
 
 function Wait-For([scriptblock]$condition, [string]$label) {
     $deadline = [DateTime]::UtcNow.AddSeconds(40)
@@ -15,7 +18,8 @@ function Wait-For([scriptblock]$condition, [string]$label) {
         if (& $condition) { return }
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "Timeout during $label. Window: $($app.MainWindowTitle)"
+    $status = if ($window) { (Control 'Status').Current.Name }
+    throw "Timeout during $label. Window: $($app.MainWindowTitle). Status: $status"
 }
 
 function Control([string]$id) {
@@ -32,6 +36,8 @@ function Snapshot([int]$width, [int]$height) {
     $rect = $window.Current.BoundingRectangle
     $button = (Control 'PlayAll').Current.BoundingRectangle
     if ($button.IsEmpty -or !$rect.Contains($button)) { throw "Play button clipped at $width" }
+    # The invisible resize border extends beyond the app surface on Windows.
+    $rect.Inflate(-10, -10)
     try {
         $bitmap = [System.Drawing.Bitmap]::new([int]$rect.Width, [int]$rect.Height)
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -67,12 +73,26 @@ try {
     Wait-For { !(Control 'PlayAll').Current.IsEnabled } 'empty search'
     $search.SetValue('sample')
     Wait-For { (Control 'PlayAll').Current.IsEnabled } 'matching search'
+    $range = (Control 'Seek').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Wait-For {
+        $message = (Control 'Status').Current.Name
+        if ($message -match '0x[0-9A-F]{8}|SourceNotSupported') { throw "Playback failed: $message" }
+        $range.Current.Value -gt 0.2
+    } 'WAV playback progress'
+    Write-Host "PASS: WAV playback reached $($range.Current.Value) of $($range.Current.Maximum) seconds"
+    $play = (Control 'PlayButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    $play.Invoke()
+    Start-Sleep -Milliseconds 500
+    $paused = $range.Current.Value
+    Start-Sleep -Milliseconds 600
+    if ([Math]::Abs($range.Current.Value - $paused) -gt 0.1) { throw 'Pause did not stop playback' }
     Snapshot 1000 670
     Snapshot 750 540
-    Write-Host "Playback status: $((Control 'Status').Current.Name)"
+    $play.Invoke()
+    Wait-For { $range.Current.Value -gt ($paused + 0.15) } 'resume'
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Unclean exit' }
     $saved = Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json
-    if ($saved.Tracks.Count -ne 1 -or $saved.Queue.Current -ne $sample) { throw 'Session not saved' }
+    if ($saved.Tracks.Count -ne 1 -or $saved.Queue.Current -ne $sample -or $saved.Recent -notcontains $sample) { throw 'Session not saved' }
     Write-Host "PASS: launch, WAV import, search, resize, queue persistence and exit. Opened tracks: $($saved.Recent.Count)"
 } finally {
     if (!$app.HasExited) { $app.Kill() }

@@ -9,6 +9,7 @@ using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Storage;
 using Windows.Storage.FileProperties;
+using Windows.Storage.Streams;
 using Player = Windows.Media.Playback.MediaPlayer;
 
 namespace VSound;
@@ -18,6 +19,7 @@ public partial class MainWindow
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private Player? player;
     private MediaSource? source;
+    private IRandomAccessStream? input;
     private Track? current;
     private ImageSource? defaultCover;
     private int request;
@@ -91,6 +93,10 @@ public partial class MainWindow
         {
             var file = await StorageFile.GetFileFromPathAsync(track.Path);
             if (ticket != request) return;
+            // Give the decoder the file bytes directly, including for paths containing '#' or '%'.
+            var stream = await file.OpenReadAsync();
+            if (ticket != request) { stream.Dispose(); return; }
+            input = stream;
             player = new Player { AutoPlay = false, Volume = library.Volume, IsMuted = muted };
             // WinRT events arrive off-thread and may outlive a fast track switch.
             void Dispatch(Action action) => Dispatcher.InvokeAsync(() =>
@@ -114,15 +120,18 @@ public partial class MainWindow
             });
             player.PlaybackSession.PlaybackStateChanged += (_, _) => Dispatch(UpdateTransport);
             player.MediaEnded += (_, _) => Dispatch(() => Advance(automatic: true));
-            player.MediaFailed += (_, failure) => Dispatch(() => Failed(string.IsNullOrWhiteSpace(failure.ErrorMessage)
-                ? failure.Error.ToString() : failure.ErrorMessage));
-            source = MediaSource.CreateFromStorageFile(file);
+            player.MediaFailed += (_, failure) => Dispatch(() =>
+            {
+                string reason = string.IsNullOrWhiteSpace(failure.ErrorMessage) ? failure.Error.ToString() : failure.ErrorMessage;
+                Failed(failure.ExtendedErrorCode is { } error ? $"{reason} (0x{error.HResult:X8})" : reason);
+            });
+            source = MediaSource.CreateFromStream(stream, stream.ContentType);
             player.Source = source;
             await ReadCover(file, ticket);
         }
         catch (Exception error)
         {
-            if (ticket == request) Failed(error.Message);
+            if (ticket == request) Failed($"{error.Message} (0x{error.HResult:X8})");
         }
     }
 
@@ -153,6 +162,8 @@ public partial class MainWindow
         player = null;
         source?.Dispose();
         source = null;
+        input?.Dispose();
+        input = null;
     }
 
     private void Failed(string reason)
