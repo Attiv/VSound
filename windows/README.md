@@ -35,4 +35,4 @@ dotnet publish windows/VSound -c Release -r win-x64 --self-contained true -o art
 .\artifacts\windows\VSound.exe
 ```
 
-在 GitHub Actions 中手动运行 `Windows Release`（仅 `main`）。工作流在 Windows 上运行核心检查，构建并解压预览包，再启动应用，使用合成 WAV 检查导入、搜索、播放进度、暂停、恢复、窗口尺寸和退出保存。通过后创建独立预发布版及 SHA-256 校验文件，不替换 macOS 的正式版。该检查不能代替声卡、耳机或蓝牙设备的实际试听。
+在 GitHub Actions 中手动运行 `Windows Release`（仅 `main`）。工作流验证 Windows 系统能打开和解码合成 WAV、MP3，再启动解压后的程序检查导入、搜索、窗口尺寸和退出保存。仅当运行器没有声卡且明确报告音频输出不可用时，跳过播放进度、暂停和恢复检查。通过后创建独立预发布版及 SHA-256 校验文件，不替换 macOS 的正式版。该检查不能代替实体设备试听。

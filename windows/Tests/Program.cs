@@ -90,6 +90,9 @@ try
     catch (JsonException) { }
     Check(File.ReadAllText(file) == "{broken", "leave invalid state intact");
     Console.WriteLine("PASS: scan, cancellation, search, favorites, saved session, recovery and source safety");
+#if WINDOWS
+    await AudioCheck.Run(root);
+#endif
 }
 finally
 {

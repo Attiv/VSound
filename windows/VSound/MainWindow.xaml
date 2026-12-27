@@ -137,7 +137,7 @@
                     <DataGridTemplateColumn x:Name="FavoriteColumn" Header="收藏" Width="60" CanUserSort="False">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <Button Click="ToggleFavorite">
+                                <Button Click="ToggleFavorite" AutomationProperties.AutomationId="Favorite">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
                                             <Setter Property="Content" Value="&#xEB51;" />

@@ -8,7 +8,8 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or (Test-Path $state)) {
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Get-Service AudioEndpointBuilder, Audiosrv | Format-Table Name, Status, StartType
 if ((Get-Service Audiosrv).Status -ne 'Running') { Start-Service Audiosrv -ErrorAction Continue }
-Write-Host "Windows sound devices: $(@(Get-CimInstance Win32_SoundDevice).Count)"
+$devices = @(Get-CimInstance Win32_SoundDevice).Count
+Write-Host "Windows sound devices: $devices"
 
 function Wait-For([scriptblock]$condition, [string]$label) {
     $deadline = [DateTime]::UtcNow.AddSeconds(40)
@@ -76,24 +77,42 @@ try {
     $range = (Control 'Seek').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
     Wait-For {
         $message = (Control 'Status').Current.Name
+        if ($devices -eq 0 -and $message -match '0xC00D(36FA|4E84)') { return $true }
         if ($message -match '0x[0-9A-F]{8}|SourceNotSupported') { throw "Playback failed: $message" }
         $range.Current.Value -gt 0.2
     } 'WAV playback progress'
-    Write-Host "PASS: WAV playback reached $($range.Current.Value) of $($range.Current.Maximum) seconds"
-    $play = (Control 'PlayButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-    $play.Invoke()
-    Start-Sleep -Milliseconds 500
-    $paused = $range.Current.Value
-    Start-Sleep -Milliseconds 600
-    if ([Math]::Abs($range.Current.Value - $paused) -gt 0.1) { throw 'Pause did not stop playback' }
-    Snapshot 1000 670
-    Snapshot 750 540
-    $play.Invoke()
-    Wait-For { $range.Current.Value -gt ($paused + 0.15) } 'resume'
+    $noOutput = $devices -eq 0 -and (Control 'Status').Current.Name -match '0xC00D(36FA|4E84)'
+    if ($noOutput) {
+        Write-Host "SKIP: no sound device; hardware playback unavailable. $((Control 'Status').Current.Name)"
+    } else {
+        Write-Host "PASS: WAV playback reached $($range.Current.Value) of $($range.Current.Maximum) seconds"
+        $play = (Control 'PlayButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        $play.Invoke()
+        Start-Sleep -Milliseconds 500
+        $paused = $range.Current.Value
+        Start-Sleep -Milliseconds 600
+        if ([Math]::Abs($range.Current.Value - $paused) -gt 0.1) { throw 'Pause did not stop playback' }
+        $play.Invoke()
+        Wait-For { $range.Current.Value -gt ($paused + 0.15) } 'resume'
+    }
+    $favorite = (Control 'Favorite').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    $favorite.Invoke()
+    Wait-For { (Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json).Tracks[0].Favorite } 'favorite'
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Unclean exit' }
     $saved = Get-Content -Raw -Encoding UTF8 $state | ConvertFrom-Json
-    if ($saved.Tracks.Count -ne 1 -or $saved.Queue.Current -ne $sample -or $saved.Recent -notcontains $sample) { throw 'Session not saved' }
-    Write-Host "PASS: launch, WAV import, search, resize, queue persistence and exit. Opened tracks: $($saved.Recent.Count)"
+    if ($saved.Tracks.Count -ne 1 -or $saved.Queue.Current -ne $sample) { throw 'Session not saved' }
+    if (!$noOutput -and $saved.Recent -notcontains $sample) { throw 'Missing playback history' }
+    Write-Host "PASS: launch, WAV import, search, queue persistence and exit. Opened tracks: $($saved.Recent.Count)"
+    $app.Dispose()
+    $app = Start-Process -FilePath $Exe -PassThru
+    Wait-For { $app.MainWindowTitle -like '*VSound*' -and $app.Responding } 'relaunch'
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    Wait-For { (Control 'NowTitle').Current.Name -like '*sample*' } 'restored queue'
+    if ((Control 'Status').Current.Name -or (Control 'Seek').Current.IsEnabled) { throw 'Unexpected playback on relaunch' }
+    Snapshot 1000 670
+    Snapshot 750 540
+    if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Unclean second exit' }
+    Write-Host 'PASS: favorite, restore without autoplay, both window sizes and clean exit'
 } finally {
     if (!$app.HasExited) { $app.Kill() }
     $app.Dispose()
