@@ -37,6 +37,10 @@ function Snapshot([int]$width, [int]$height, [string]$control = 'PlayAll') {
     $rect = $window.Current.BoundingRectangle
     $button = (Control $control).Current.BoundingRectangle
     if ($button.IsEmpty -or !$rect.Contains($button)) { throw "$control clipped at $width" }
+    foreach ($id in 'OnlinePage', 'CloudPage', 'SettingsPage') {
+        $item = (Control $id).Current
+        if ($item.IsOffscreen -or $item.BoundingRectangle.IsEmpty) { throw "$id hidden at $width" }
+    }
     # The invisible resize border extends beyond the app surface on Windows.
     $rect.Inflate(-10, -10)
     try {

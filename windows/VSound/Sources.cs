@@ -116,7 +116,7 @@ public partial class MainWindow
         using var operation = new CancellationTokenSource();
         onlineRequest = operation;
         OnlineInfo.Text = "正在加载…";
-        OnlineEmpty.Visibility = Visibility.Collapsed;
+        Results.Visibility = OnlineEmpty.Visibility = Visibility.Collapsed;
         Results.ItemsSource = null;
         try
         {
@@ -135,6 +135,7 @@ public partial class MainWindow
             if (onlineRequest == operation)
             {
                 onlineRequest = null;
+                Results.Visibility = Results.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
                 OnlineEmpty.Visibility = Results.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             }
         }

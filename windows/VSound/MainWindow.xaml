@@ -60,20 +60,23 @@
                     <TextBlock Text="V S O U N D" FontSize="10" Opacity="0.74" />
                 </StackPanel>
             </StackPanel>
-            <StackPanel DockPanel.Dock="Bottom" Margin="16,8,16,10">
-                <Button x:Name="AddFiles" Content="添加文件" HorizontalAlignment="Stretch" Height="36"
+            <UniformGrid x:Name="ImportButtons" DockPanel.Dock="Bottom" Columns="1" Margin="9,4,9,6">
+                <Button x:Name="AddFiles" Content="添加文件" HorizontalAlignment="Stretch" Height="34" Margin="2,2" Padding="1,0"
                         ToolTip="选择音频文件 (Ctrl+O)" Click="ChooseFiles" />
-                <Button x:Name="AddFolder" Content="添加文件夹" HorizontalAlignment="Stretch" Height="36"
-                        Style="{DynamicResource AccentButtonStyle}" Margin="0,8,0,0"
+                <Button x:Name="AddFolder" Content="添加文件夹" HorizontalAlignment="Stretch" Height="34" Padding="1,0"
+                        Style="{DynamicResource AccentButtonStyle}" Margin="2,2"
                         ToolTip="递归扫描音乐文件夹 (Ctrl+Shift+O)" Click="ChooseFolder" />
-            </StackPanel>
-            <TextBlock DockPanel.Dock="Top" Margin="22,0,0,8" Text="资料库" FontSize="12" Opacity="0.7" />
+            </UniformGrid>
+            <TextBlock x:Name="LibraryLabel" DockPanel.Dock="Top" Margin="22,0,0,8" Text="资料库" FontSize="12" Opacity="0.7" />
             <ListBox x:Name="Pages" BorderThickness="0" Background="Transparent" Margin="10,0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="资料库"
                      SelectionChanged="PageChanged" SelectedIndex="0">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                        <Setter Property="Height" Value="38" />
+                        <Setter Property="Height" Value="34" />
+                        <Setter Property="MinHeight" Value="32" />
+                        <Setter Property="Padding" Value="10,0" />
+                        <Setter Property="VerticalContentAlignment" Value="Center" />
                     </Style>
                 </ListBox.ItemContainerStyle>
                 <ListBoxItem Tag="所有歌曲" AutomationProperties.Name="所有歌曲">
@@ -134,7 +137,7 @@
                       VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="歌曲列表"
                       SelectionChanged="SongSelected" MouseDoubleClick="OpenRow">
                 <DataGrid.Columns>
-                    <DataGridTemplateColumn x:Name="TitleColumn" Header="歌曲 / 歌手" Width="2*" MinWidth="180" SortMemberPath="Title">
+                    <DataGridTemplateColumn Header="歌曲 / 歌手" Width="2*" MinWidth="180" SortMemberPath="Title">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid Margin="10,0" ToolTip="{Binding Path}">
@@ -157,7 +160,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn x:Name="AlbumColumn" Header="专辑" Width="*" Binding="{Binding Album}" ElementStyle="{StaticResource CellText}" />
+                    <DataGridTextColumn Header="专辑" Width="*" Binding="{Binding Album}" ElementStyle="{StaticResource CellText}" />
                     <DataGridTextColumn Header="时长" Width="84" Binding="{Binding Duration}" SortMemberPath="Seconds" ElementStyle="{StaticResource CellText}" />
                     <DataGridTemplateColumn x:Name="FavoriteColumn" Header="收藏" Width="60" CanUserSort="False">
                         <DataGridTemplateColumn.CellTemplate>
@@ -204,7 +207,7 @@
                              KeyDown="OnlineKey" VerticalContentAlignment="Center" />
                 </DockPanel>
                 <TextBlock Grid.Row="1" x:Name="OnlineInfo" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
-                <DataGrid x:Name="Results" Grid.Row="2" HeadersVisibility="Column" GridLinesVisibility="None"
+                <DataGrid x:Name="Results" Grid.Row="2" HeadersVisibility="Column" GridLinesVisibility="None" Visibility="Collapsed"
                           Background="Transparent" BorderThickness="0" SelectionMode="Single" SelectionUnit="FullRow"
                           AutoGenerateColumns="False" IsReadOnly="True" RowHeight="46" KeyDown="ResultKey"
                           MouseDoubleClick="OpenResult" AutomationProperties.Name="在线搜索结果">
@@ -220,7 +223,7 @@
                     </DataGrid.Columns>
                 </DataGrid>
                 <StackPanel Grid.Row="2" x:Name="OnlineEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
-                    <TextBlock FontFamily="{StaticResource Symbols}" Text="&#xE774;" FontSize="38" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="OnlineGlobe" FontFamily="{StaticResource Symbols}" Text="&#xE774;" FontSize="38" HorizontalAlignment="Center"/>
                     <TextBlock Text="搜索歌曲或歌手" Style="{StaticResource Section}" HorizontalAlignment="Center"/>
                     <TextBlock Text="平台歌曲在官网打开，你的音频链接可在维音中播放。" Style="{StaticResource Hint}"/>
                 </StackPanel>
@@ -284,7 +287,7 @@
             </DockPanel>
 
             <ScrollViewer Grid.Row="1" x:Name="SettingsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="0,0,14,16" MaxWidth="680" HorizontalAlignment="Left">
+                <StackPanel Margin="0,0,14,16" MaxWidth="680">
                     <TextBlock Style="{StaticResource Section}" Text="外观与播放" Margin="0,0,0,10"/>
                     <DockPanel>
                         <ComboBox x:Name="Appearance" Width="164" DockPanel.Dock="Right" SelectionChanged="ChangeSettings" AutomationProperties.Name="外观">
