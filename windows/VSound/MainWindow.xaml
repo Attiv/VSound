@@ -122,7 +122,14 @@
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8FD;" /><TextBlock Text="播放队列" /></StackPanel>
                 </ListBoxItem>
                 <ListBoxItem x:Name="PlaylistPage" Tag="我的歌单" AutomationProperties.Name="我的歌单">
-                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE93F;" /><TextBlock Text="我的歌单" /></StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Grid Width="30" Height="18">
+                            <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                  StrokeThickness="1.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M1,3 H10 M1,8 H8 M1,13 H6 M13,13 V5 L17,7 M13,13 A2.5,2.2 0 1 1 8,13 A2.5,2.2 0 1 1 13,13"/>
+                        </Grid>
+                        <TextBlock Text="我的歌单"/>
+                    </StackPanel>
                 </ListBoxItem>
                 <ListBoxItem x:Name="OnlinePage" Tag="在线音乐" AutomationProperties.Name="在线音乐" Margin="0,10,0,0">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE774;" /><TextBlock Text="在线音乐" /></StackPanel>
