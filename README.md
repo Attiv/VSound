@@ -1,8 +1,14 @@
 # 维音 · VSound
 
-一款离线优先的 macOS 原生音乐播放器。SwiftUI 界面，AVAudioEngine 播放引擎，无第三方运行时依赖。
+离线优先的本地音乐播放器。提供 macOS、iOS/iPadOS、Android 和 Windows x64 预览版，各端曲库独立保存。
 
-## 运行
+## Windows x64 预览版
+
+从 [Releases](https://github.com/Attiv/VSound/releases) 中选择 **VSound Windows x64**，下载 `VSound-windows-x64.zip`，解压后运行 `VSound.exe`，无需安装 .NET。支持本地播放、搜索、收藏、队列和进度恢复，功能范围见 [Windows 说明](windows/README.md)。
+
+## macOS 运行
+
+macOS 版采用 SwiftUI 界面、AVAudioEngine 播放引擎，无第三方运行时依赖。
 
 需要 macOS 14 或更新版本、完整 Xcode，以及 XcodeGen（`brew install xcodegen`）。
 

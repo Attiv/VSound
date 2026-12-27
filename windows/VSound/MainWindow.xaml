@@ -1,0 +1,217 @@
+<Window x:Class="VSound.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="维音 · VSound" Width="1120" Height="720" MinWidth="720" MinHeight="520"
+        FontSize="14" WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        Loaded="WindowLoaded" Closed="WindowClosed" SizeChanged="WindowResized"
+        PreviewKeyDown="HandleKey" AllowDrop="True" PreviewDragOver="DragFiles" PreviewDrop="DropFiles">
+    <Window.Resources>
+        <FontFamily x:Key="Symbols">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="FontFamily" Value="{StaticResource Symbols}" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+        </Style>
+        <Style x:Key="CellText" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Margin" Value="10,0" />
+        </Style>
+        <Style x:Key="NavIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Symbols}" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="Width" Value="30" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="182" />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+
+        <DockPanel Background="#0C808080" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="20,20,0,18">
+                <Image Source="Record.png" Width="42" Height="42" />
+                <StackPanel Margin="12,0,0,0">
+                    <TextBlock Text="维音" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock Text="V S O U N D" FontSize="10" Opacity="0.74" />
+                </StackPanel>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="16,12,16,18">
+                <Button x:Name="AddFiles" Content="添加文件" HorizontalAlignment="Stretch" Height="36"
+                        ToolTip="选择音频文件 (Ctrl+O)" Click="ChooseFiles" />
+                <Button x:Name="AddFolder" Content="添加文件夹" HorizontalAlignment="Stretch" Height="36"
+                        Style="{DynamicResource AccentButtonStyle}" Margin="0,8,0,0"
+                        ToolTip="递归扫描音乐文件夹 (Ctrl+Shift+O)" Click="ChooseFolder" />
+            </StackPanel>
+            <TextBlock DockPanel.Dock="Top" Margin="22,0,0,8" Text="资料库" FontSize="12" Opacity="0.7" />
+            <ListBox x:Name="Pages" BorderThickness="0" Background="Transparent" Margin="10,0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="资料库"
+                     SelectionChanged="PageChanged" SelectedIndex="0">
+                <ListBoxItem Tag="所有歌曲" AutomationProperties.Name="所有歌曲" Height="44">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8D6;" /><TextBlock Text="所有歌曲" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="我的收藏" AutomationProperties.Name="我的收藏" Height="44">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEB51;" /><TextBlock Text="我的收藏" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="最近播放" AutomationProperties.Name="最近播放" Height="44">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE81C;" /><TextBlock Text="最近播放" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="播放队列" AutomationProperties.Name="播放队列" Height="44">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8FD;" /><TextBlock Text="播放队列" /></StackPanel>
+                </ListBoxItem>
+            </ListBox>
+        </DockPanel>
+
+        <Grid Grid.Column="1" Margin="24,20,24,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Margin="0,0,0,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="Heading" Text="所有歌曲" FontSize="26" FontWeight="SemiBold" />
+                    <TextBlock x:Name="CountText" FontSize="12" Opacity="0.74" Margin="1,3,0,0" />
+                </StackPanel>
+                <Grid Grid.Column="1" MaxWidth="340" Margin="16,0" VerticalAlignment="Center">
+                    <TextBox x:Name="Search" Padding="32,6,10,6" VerticalContentAlignment="Center" Height="36"
+                             AutomationProperties.Name="搜索歌曲、歌手或专辑" TextChanged="SearchChanged" />
+                    <TextBlock IsHitTestVisible="False" FontFamily="{StaticResource Symbols}" Text="&#xE721;"
+                               VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.8" />
+                    <TextBlock x:Name="SearchHint" Text="搜索歌曲、歌手或专辑" IsHitTestVisible="False"
+                               VerticalAlignment="Center" Margin="34,0,6,0" Opacity="0.68" TextTrimming="CharacterEllipsis" />
+                </Grid>
+                <Button x:Name="PlayAll" Grid.Column="2" Content="播放全部" Height="36" Click="PlayFirst" />
+            </Grid>
+
+            <DataGrid x:Name="Songs" Grid.Row="1" HeadersVisibility="Column" AutoGenerateColumns="False"
+                      GridLinesVisibility="None" BorderThickness="0" Background="Transparent" RowHeight="56"
+                      IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow" CanUserAddRows="False"
+                      CanUserReorderColumns="False" CanUserResizeRows="False" EnableRowVirtualization="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="歌曲列表"
+                      SelectionChanged="SongSelected" MouseDoubleClick="OpenRow">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="歌曲 / 歌手" Width="2*" SortMemberPath="Title">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Grid Margin="10,0" ToolTip="{Binding Path}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="&#xE767;" FontFamily="{StaticResource Symbols}" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Artist}" FontSize="12" Margin="0,3,0,0" Opacity="0.76" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn x:Name="AlbumColumn" Header="专辑" Width="*" Binding="{Binding Album}" ElementStyle="{StaticResource CellText}" />
+                    <DataGridTextColumn Header="时长" Width="84" Binding="{Binding Duration}" SortMemberPath="Seconds" ElementStyle="{StaticResource CellText}" />
+                    <DataGridTemplateColumn x:Name="FavoriteColumn" Header="收藏" Width="60" CanUserSort="False">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Click="ToggleFavorite">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                            <Setter Property="Content" Value="&#xEB51;" />
+                                            <Setter Property="ToolTip" Value="加入收藏" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Favorite}" Value="True">
+                                                    <Setter Property="Content" Value="&#xEB52;" />
+                                                    <Setter Property="ToolTip" Value="取消收藏" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+            <StackPanel Grid.Row="1" x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <Image Source="Record.png" Width="104" Height="104" />
+                <TextBlock x:Name="EmptyTitle" FontWeight="SemiBold" FontSize="21" HorizontalAlignment="Center" Margin="0,14,0,6" />
+                <TextBlock x:Name="EmptyHint" Opacity="0.76" HorizontalAlignment="Center" TextWrapping="Wrap" />
+                <Button x:Name="EmptyImport" Content="选择音乐文件夹" Style="{DynamicResource AccentButtonStyle}"
+                        Margin="0,20,0,0" Height="38" HorizontalAlignment="Center" Click="ChooseFolder" />
+            </StackPanel>
+
+            <DockPanel Grid.Row="2" Margin="0,10,0,0" MinHeight="34">
+                <StackPanel DockPanel.Dock="Right" x:Name="SelectionActions" Orientation="Horizontal">
+                    <Button x:Name="UpNext" Content="下一首播放" Click="PlayNext" Margin="8,0,0,0" />
+                    <Button x:Name="Remove" Content="从曲库移除" Click="RemoveSelected" Margin="8,0,0,0" />
+                </StackPanel>
+                <Button x:Name="CancelScan" DockPanel.Dock="Right" Content="取消导入" Visibility="Collapsed" Click="CancelImport" />
+                <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                           VerticalAlignment="Center" FontSize="13" AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Grid>
+
+        <Border Grid.Row="1" Grid.ColumnSpan="2" Background="#11808080" BorderBrush="#30808080" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="2*" MinWidth="274" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <DockPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                    <Image x:Name="Cover" Source="Record.png" Width="48" Height="48" Stretch="UniformToFill" Margin="0,0,12,0" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="NowTitle" Text="尚未播放" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                        <TextBlock x:Name="NowArtist" Text="维音" FontSize="12" Opacity="0.76" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+                <StackPanel Grid.Column="1" MaxWidth="620">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Click="ToggleShuffle" Content="&#xE8B1;" />
+                        <Button x:Name="PreviousButton" Style="{StaticResource IconButton}" Click="Previous" ToolTip="上一首 (Ctrl+←)" Content="&#xE892;" Margin="6,0" />
+                        <Button x:Name="PlayButton" Style="{DynamicResource AccentButtonStyle}" Click="PlayPause" Width="46" Height="40" Padding="0"
+                                AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" FontFamily="{StaticResource Symbols}" FontSize="19" />
+                        <Button x:Name="NextButton" Style="{StaticResource IconButton}" Click="Next" ToolTip="下一首 (Ctrl+→)" Content="&#xE893;" Margin="6,0" />
+                        <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Click="CycleRepeat" />
+                    </StackPanel>
+                    <DockPanel Margin="0,6,0,0">
+                        <TextBlock x:Name="Elapsed" DockPanel.Dock="Left" Text="0:00" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock x:Name="Duration" DockPanel.Dock="Right" Text="0:00" VerticalAlignment="Center" FontSize="12" />
+                        <Slider x:Name="Seek" Margin="10,0" IsMoveToPointEnabled="True" SmallChange="5" LargeChange="15"
+                                AutomationProperties.Name="播放进度（秒）" ValueChanged="SeekChanged" LostMouseCapture="SeekFinished" />
+                    </DockPanel>
+                </StackPanel>
+                <DockPanel Grid.Column="2" VerticalAlignment="Center" Margin="16,0,0,0" MaxWidth="164" HorizontalAlignment="Right">
+                    <Button x:Name="MuteButton" Style="{StaticResource IconButton}" ToolTip="静音" Content="&#xE767;" Click="ToggleMute" />
+                    <Slider x:Name="Volume" Maximum="1" SmallChange="0.05" LargeChange="0.1" MinWidth="86" MaxWidth="120"
+                            AutomationProperties.Name="音量" VerticalAlignment="Center" ValueChanged="VolumeChanged" IsMoveToPointEnabled="True" />
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
