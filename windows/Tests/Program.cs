@@ -99,15 +99,10 @@ try
     Console.WriteLine("PASS: scan, cancellation, search, favorites, saved session, recovery and source safety");
     await SourceChecks.Run(root);
 #if WINDOWS
-    await AudioCheck.Run(root);
+    await AudioCheck.Run();
 #endif
 }
 finally
 {
-    // Media Foundation may release the last file handle just after the transcode completes.
-    for (int attempt = 0; ; attempt++)
-    {
-        try { Directory.Delete(root, true); break; }
-        catch (IOException) when (attempt < 10) { await Task.Delay(150); }
-    }
+    Directory.Delete(root, true);
 }

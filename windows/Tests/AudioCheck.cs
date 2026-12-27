@@ -2,16 +2,16 @@
 using Windows.Media.Core;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
-using Windows.Storage;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Storage.Streams;
 
 static class AudioCheck
 {
-    public static async Task Run(string root)
+    public static async Task Run()
     {
         const int rate = 44100, seconds = 4, bytes = seconds * rate * 4;
-        string sample = Path.Combine(root, "音频 #1.wav");
-        using (var writer = new BinaryWriter(File.Create(sample)))
+        using var sample = new MemoryStream();
+        using (var writer = new BinaryWriter(sample))
         {
             writer.Write("RIFF"u8);
             writer.Write(bytes + 36);
@@ -28,38 +28,34 @@ static class AudioCheck
             writer.Write(new byte[bytes]);
         }
 
-        // Exercise real codecs without requiring speakers on hosted Windows machines.
-        var wav = await StorageFile.GetFileFromPathAsync(sample);
-        var path = Path.Combine(root, "音频 #2.mp3");
+        // Media Foundation can retain file handles until process exit; keep codec fixtures in memory.
+        using var wav = new InMemoryRandomAccessStream();
+        await wav.WriteAsync(sample.ToArray().AsBuffer());
+        wav.Seek(0);
+        using var mp3 = new InMemoryRandomAccessStream();
         var transcoder = new MediaTranscoder { AlwaysReencode = true };
-        using (var pcm = await wav.OpenReadAsync())
-        using (var encoded = new InMemoryRandomAccessStream())
-        {
-            var encode = await transcoder.PrepareStreamTranscodeAsync(pcm, encoded,
-                MediaEncodingProfile.CreateMp3(AudioEncodingQuality.Medium));
-            if (!encode.CanTranscode) throw new InvalidOperationException($"MP3 encoder: {encode.FailureReason}");
-            await encode.TranscodeAsync();
-            encoded.Seek(0);
-            using var input = encoded.AsStreamForRead();
-            using var file = File.Create(path);
-            await input.CopyToAsync(file);
-        }
-        var mp3 = await StorageFile.GetFileFromPathAsync(path);
+        using var pcm = wav.CloneStream();
+        var encode = await transcoder.PrepareStreamTranscodeAsync(pcm, mp3,
+            MediaEncodingProfile.CreateMp3(AudioEncodingQuality.Medium));
+        if (!encode.CanTranscode) throw new InvalidOperationException($"MP3 encoder: {encode.FailureReason}");
+        await encode.TranscodeAsync();
+        mp3.Seek(0);
 
-        foreach (var file in new[] { wav, mp3 })
+        foreach (var (file, type) in new[] { (wav, "audio/wav"), (mp3, "audio/mpeg") })
         {
-            using var source = MediaSource.CreateFromStorageFile(file);
+            using var probe = file.CloneStream();
+            using var source = MediaSource.CreateFromStream(probe, type);
             await source.OpenAsync();
             if (source.Duration is not { } duration || Math.Abs(duration.TotalSeconds - seconds) > 0.2)
-                throw new InvalidOperationException($"Unexpected {file.FileType} duration: {source.Duration}");
+                throw new InvalidOperationException($"Unexpected {type} duration: {source.Duration}");
             using var output = new InMemoryRandomAccessStream();
-            using var input = await file.OpenReadAsync();
+            using var input = file.CloneStream();
             var decode = await transcoder.PrepareStreamTranscodeAsync(input, output,
                 MediaEncodingProfile.CreateWav(AudioEncodingQuality.Medium));
-            if (!decode.CanTranscode) throw new InvalidOperationException($"{file.FileType} decoder: {decode.FailureReason}");
+            if (!decode.CanTranscode) throw new InvalidOperationException($"{type} decoder: {decode.FailureReason}");
             await decode.TranscodeAsync();
             if (output.Size < bytes * 0.9) throw new InvalidOperationException($"Short PCM result: {output.Size}");
-            Console.WriteLine($"PASS: MediaSource opened {file.FileType} ({duration.TotalSeconds:F2}s), decoded {output.Size} bytes to WAV");
+            Console.WriteLine($"PASS: MediaSource opened {type} ({duration.TotalSeconds:F2}s), decoded {output.Size} bytes to WAV");
         }
     }
 }

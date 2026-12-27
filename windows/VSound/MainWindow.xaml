@@ -292,7 +292,7 @@
                         </ComboBox>
                         <TextBlock Text="外观" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <CheckBox x:Name="Resume" Content="启动时恢复上次播放位置，保持暂停" Margin="0,8,0,4" Click="ChangeSettings"/>
+                    <CheckBox x:Name="Resume" Content="启动时恢复上次播放位置，保持暂停" Margin="0,8,0,4" Checked="ChangeSettings" Unchecked="ChangeSettings"/>
                     <Separator Margin="0,12,0,0"/>
                     <TextBlock Style="{StaticResource Section}" Text="在线音乐"/>
                     <DockPanel>
