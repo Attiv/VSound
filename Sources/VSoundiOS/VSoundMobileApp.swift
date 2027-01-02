@@ -57,6 +57,12 @@ private struct MobileRoot: View {
             .tabItem { Label("曲库", systemImage: "music.note.list") }
 
             NavigationStack {
+                MobileOnlineView(player: player)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
+            }
+            .tabItem { Label("在线音乐", systemImage: "dot.radiowaves.left.and.right") }
+
+            NavigationStack {
                 queue
                     .navigationTitle("播放队列")
                     .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
@@ -234,7 +240,7 @@ private struct MobileRoot: View {
                         SongArt(url: player.store.paths.cover(song), size: 42)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text(song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(player.buffering ? "正在缓冲…" : song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -314,7 +320,7 @@ private struct NowPlayingView: View {
                             .accessibilityHidden(true)
                         VStack(spacing: 5) {
                             Text(song.title).font(.title2.bold()).multilineTextAlignment(.center)
-                            Text(song.artist).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Text(player.buffering ? "正在缓冲…" : song.artist).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
                         VStack(spacing: 2) {
                             Slider(value: Binding(get: { scrubPosition ?? player.position },
@@ -325,6 +331,7 @@ private struct NowPlayingView: View {
                                 if editing { scrubPosition = player.position }
                                 else if let scrubPosition { player.seek(scrubPosition); self.scrubPosition = nil }
                             }
+                            .disabled(player.buffering || player.duration <= 0)
                             HStack {
                                 Text(MusicFormatting.time(scrubPosition ?? player.position))
                                 Spacer()
@@ -353,9 +360,11 @@ private struct NowPlayingView: View {
                                          label: player.state.queue.isShuffled ? "关闭随机" : "开启随机", action: player.shuffle)
                             PlayerButton(symbol: player.state.queue.repeatMode == .one ? "repeat.1" : "repeat",
                                          label: player.state.queue.repeatMode.title, action: player.repeatMode)
-                            PlayerButton(symbol: player.state.favorites.contains(song.id) ? "heart.fill" : "heart",
+                            if !song.isOnline {
+                                PlayerButton(symbol: player.state.favorites.contains(song.id) ? "heart.fill" : "heart",
                                          label: player.state.favorites.contains(song.id) ? "取消收藏" : "收藏",
                                          action: { player.favorite(song) })
+                            }
                         }
                     }
                     .frame(maxWidth: 440)
@@ -402,10 +411,11 @@ private struct TrackRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel([song.title, song.artist, current ? "正在播放" : ""].joined(separator: "，"))
 
+            if !song.isOnline || remove != nil {
             Menu {
                 if let next { Button(action: next) { Label("下一首播放", systemImage: "text.insert") } }
-                Button(action: star) { Label(favorite ? "取消收藏" : "收藏",
-                                             systemImage: favorite ? "heart.slash" : "heart") }
+                if !song.isOnline { Button(action: star) { Label(favorite ? "取消收藏" : "收藏",
+                                             systemImage: favorite ? "heart.slash" : "heart") } }
                 if let remove { Button(action: remove) { Label("从队列移除", systemImage: "minus.circle") } }
             } label: {
                 Image(systemName: "ellipsis").font(.title3)
@@ -413,6 +423,7 @@ private struct TrackRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(song.title) 的更多操作")
+            }
         }
     }
 }

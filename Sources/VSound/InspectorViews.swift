@@ -40,17 +40,24 @@ struct InspectorView: View {
 }
 
 struct LyricsPane: View {
+    var immersive = false
     @Environment(AppModel.self) private var model
     @State private var showSearch = false
     @State private var following = true
     var body: some View {
         VStack(spacing: 0) {
-            if let document = model.lyrics.document {
+            if let track = model.currentTrack, model.onlineBusyID == track.id {
+                VStack(spacing: 14) {
+                    ProgressView().controlSize(.small)
+                    Text(model.onlineBusyText).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        .multilineTextAlignment(.center).lineSpacing(5).padding(.horizontal, 22)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 40)
+            } else if let document = model.lyrics.document {
                 if document.isSynced {
-                    SyncedLyrics(document: document, following: following)
+                    SyncedLyrics(document: document, following: following, immersive: immersive)
                 } else {
                     ScrollView {
-                        Text(document.plainText).font(.system(size: 14)).lineSpacing(12)
+                        Text(document.plainText).font(.system(size: immersive ? 18 : 14)).lineSpacing(12)
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(24)
                     }
                 }
@@ -106,6 +113,7 @@ struct LyricsPane: View {
 private struct SyncedLyrics: View {
     let document: LyricsDocument
     let following: Bool
+    let immersive: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -116,8 +124,8 @@ private struct SyncedLyrics: View {
                     ForEach(document.lines) { line in
                         Button { model.seek(line.time + model.lyricsOffset) } label: {
                             Text(line.text.isEmpty ? "♪" : line.text)
-                                .font(.system(size: 16, weight: line.id == active ? .semibold : .medium))
-                                .foregroundStyle(line.id == active ? Color.primary : Theme.muted.opacity(0.7))
+                                .font(.system(size: immersive ? 19 : 16, weight: line.id == active ? .bold : .medium))
+                                .foregroundStyle(line.id == active ? Theme.accent : Theme.muted)
                                 .lineSpacing(6).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).id(line.id)
                             .accessibilityLabel("\(line.text)，跳到 \(MusicFormatting.time(line.time))")
@@ -137,40 +145,72 @@ private struct SyncedLyrics: View {
 
 struct QueuePane: View {
     @Environment(AppModel.self) private var model
+    var immersive = false
+    @State private var query = ""
+
     var body: some View {
-        let upcoming = model.queue.upcomingIDs.compactMap { model.track(for: $0) }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 6) {
-                if let current = model.currentTrack {
-                    Text("正在播放").font(.system(size: 10)).foregroundStyle(Theme.muted).padding(.bottom, 6)
-                    queueRow(current, current: true)
-                    Text("接下来 · \(upcoming.count)").font(.system(size: 10)).foregroundStyle(Theme.muted).padding(.top, 18).padding(.bottom, 6)
-                }
-                ForEach(upcoming) { track in
-                    queueRow(track, current: false)
-                        .contextMenu { Button("从队列移除") { model.removeFromQueue(track.id) } }
-                }
-                if upcoming.isEmpty {
-                    Text(model.currentTrack == nil ? "播放一首歌曲，即可在这里查看队列。" : model.queue.repeatMode == .all ? "本轮结束后会继续循环。" : "这里已经是队列的最后。")
-                        .font(.system(size: 11)).foregroundStyle(Theme.muted).lineSpacing(5).padding(.vertical, 14)
-                }
-            }.padding(.horizontal, 20).padding(.vertical, 12)
+        let current = model.currentTrack
+        let upcoming = model.queue.upcomingIDs
+        let lookup = model.trackLookup
+        let tracks = upcoming.compactMap { lookup[$0] }
+        let matches = query.isEmpty ? tracks : tracks.filter { $0.matches(query) }
+        VStack(spacing: 0) {
+            if immersive {
+                HStack {
+                    Text("播放队列").font(.system(size: 18, weight: .bold))
+                    Spacer()
+                    Text("\(tracks.count + (current == nil ? 0 : 1)) 首").foregroundStyle(Theme.accent)
+                }.padding(.horizontal, 18).padding(.top, 22)
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
+                    TextField("在队列中查找", text: $query).textFieldStyle(.plain)
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("清除队列搜索")
+                    }
+                }.padding(10).background(Theme.elevated, in: RoundedRectangle(cornerRadius: 8)).padding(16)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if let current {
+                        Text(model.onlineBusyID == current.id ? "正在缓冲" : model.player.isPlaying ? "正在播放" : "已暂停")
+                            .font(.caption).foregroundStyle(Theme.accent).padding(.bottom, 6)
+                        queueRow(current, current: true, lookup: lookup)
+                        Text("接下来 · \(matches.count)").font(.caption).foregroundStyle(Theme.muted)
+                            .padding(.top, 18).padding(.bottom, 6)
+                    }
+                    ForEach(matches) { track in
+                        queueRow(track, current: false, lookup: lookup)
+                            .contextMenu { Button("从队列移除") { model.removeFromQueue(track.id) } }
+                    }
+                    if matches.isEmpty {
+                        Text(tracks.isEmpty ? emptyMessage : "后续队列中没有匹配的歌曲。")
+                            .font(.caption).foregroundStyle(Theme.muted).lineSpacing(5).padding(.vertical, 14)
+                    }
+                }.padding(.horizontal, 16).padding(.vertical, 12)
+            }
         }
     }
-    private func queueRow(_ track: Track, current: Bool) -> some View {
+
+    private var emptyMessage: String {
+        if model.currentTrack == nil { return "播放一首歌曲，即可在这里查看队列。" }
+        return model.queue.repeatMode == .all ? "本轮结束后会继续循环。" : "这里已经是队列的最后。"
+    }
+
+    private func queueRow(_ track: Track, current: Bool, lookup: [String: Track]) -> some View {
         Button {
-            let queueTracks = model.queue.trackIDs.compactMap { model.track(for: $0) }
+            let queueTracks = model.queue.trackIDs.compactMap { lookup[$0] }
             model.play(track, in: queueTracks)
         } label: {
             HStack(spacing: 10) {
-                CoverArt(track: track, radius: 5).frame(width: 32, height: 32)
+                CoverArt(track: track, radius: 6).frame(width: immersive ? 40 : 32, height: immersive ? 40 : 32)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(track.title).font(.system(size: 11, weight: .medium)).foregroundStyle(current ? Theme.accent : Color.primary).lineLimit(1)
-                    Text(track.artist).font(.system(size: 9)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(track.title).font(.system(size: immersive ? 13 : 11, weight: .medium)).foregroundStyle(current ? Theme.accent : Color.primary).lineLimit(1)
+                    Text(track.artist).font(.system(size: immersive ? 11 : 9)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Text(MusicFormatting.time(track.duration)).font(.system(size: 8, design: .monospaced)).foregroundStyle(Theme.muted)
-            }.padding(7).background(current ? Theme.accent.opacity(0.055) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                Text(MusicFormatting.time(track.duration)).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.muted)
+            }.padding(immersive ? 10 : 7).contentShape(Rectangle()).background(current ? Theme.accent.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain)
     }
 }

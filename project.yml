@@ -90,6 +90,8 @@ targets:
         LSApplicationCategoryType: public.app-category.music
         NSHumanReadableCopyright: Copyright © 2026 VSound
         NSHighResolutionCapable: true
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsForMedia: true
         NSPrincipalClass: NSApplication
         VSoundGoogleClientID: $(VSOUND_GOOGLE_CLIENT_ID)
         VSoundDropboxAppKey: $(VSOUND_DROPBOX_APP_KEY)
@@ -111,6 +113,7 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - Sources/VSoundiOS
+      - Sources/MusicCore/OnlineSource.swift
       - Sources/MusicCore/Track.swift
       - Sources/MusicCore/TrackSort.swift
       - Sources/MusicCore/PlaybackQueue.swift

@@ -26,6 +26,9 @@ public struct LibraryState: Codable, Sendable {
     public var playlists: [MusicPlaylist]?
     public var preferences: PlayerPreferences?
     public var loudnessRecords: [String: LoudnessRecord]?
+    /// Online search entries referenced by favorites, playlists, recent plays
+    /// or the queue, so those views can still show and resolve them later.
+    public var onlineResults: [OnlineSearchResult]?
     public init() {}
 }
 

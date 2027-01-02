@@ -175,17 +175,6 @@ extension LyricsClient {
     }
 
     static func decodeEntities(_ text: String) -> String {
-        var result = text
-        for (encoded, decoded) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&nbsp;", " ")] {
-            result = result.replacingOccurrences(of: encoded, with: decoded)
-        }
-        let regex = try! NSRegularExpression(pattern: "&#(x[0-9a-fA-F]+|[0-9]+);")
-        for match in regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
-            guard let range = Range(match.range(at: 1), in: result), let full = Range(match.range, in: result) else { continue }
-            let digits = String(result[range])
-            let value = digits.hasPrefix("x") ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
-            if let value, let scalar = UnicodeScalar(value) { result.replaceSubrange(full, with: String(scalar)) }
-        }
-        return result.replacingOccurrences(of: "&amp;", with: "&")
+        MusicFormatting.decodeEntities(text)
     }
 }

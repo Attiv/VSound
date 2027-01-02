@@ -25,15 +25,23 @@ public final class PlaybackService extends Service {
     private AudioFocusRequest focus;
     private MediaSession session;
     private MediaPlayer media;
+    private LXResolver resolver;
+    private final Map<String,MusicLibrary.Song> streams=new HashMap<>();
     private PlayQueue queue;
-    private boolean preparing,ready,wanted,started,notified,foreground,hasFocus,resumeOnGain;
+    private boolean preparing,buffering,ready,wanted,started,notified,foreground,hasFocus,resumeOnGain;
     private long pendingPosition,revision;
     private String error;
     private Bitmap cover;
     private String artID;
     private final Handler main=new Handler(Looper.getMainLooper());
+    private final Runnable streamTimeout=this::tryNextSource;
     private final Runnable saveProgress=new Runnable() {
-        @Override public void run() { if(wanted){store(false);main.postDelayed(this,2000);} }
+        @Override public void run() {
+            if(!wanted)return;
+            pendingPosition=position();
+            store(false,pendingPosition);
+            main.postDelayed(this,2000);
+        }
     };
     private final BroadcastReceiver unplug=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent in) { if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(in.getAction())) pause(); }
@@ -88,10 +96,23 @@ public final class PlaybackService extends Service {
         return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
     }
-    MusicLibrary.Song current(){return library.find(queue.current);}
+    MusicLibrary.Song find(String id){return streams.containsKey(id)?streams.get(id):library.find(id);}
+    MusicLibrary.Song current(){return find(queue.current);}
+    long duration(){
+        if(media!=null&&ready)try{int ms=media.getDuration();if(ms>0)return ms;}catch(RuntimeException ignored){}
+        return current()==null?0:current().length;
+    }
+
+    void startOnline(MusicLibrary.Song song,List<MusicLibrary.Song> rows){
+        if(streams.isEmpty())store(true);
+        streams.clear();
+        ArrayList<String> ids=new ArrayList<>();
+        for(MusicLibrary.Song row:rows){streams.put(row.id,row);ids.add(row.id);}
+        queue.start(song.id,ids);open(0,true);
+    }
     List<String> upcoming(){return queue.upcoming();}
     boolean playing(){return wanted;}
-    boolean loading(){return preparing;}
+    boolean loading(){return preparing||buffering;}
     boolean shuffled(){return queue.shuffled;}
     int repeat(){return queue.repeat;}
     long revision(){return revision;}
@@ -103,11 +124,11 @@ public final class PlaybackService extends Service {
 
     void start(String id,List<String> list) {
         if(library.find(id)==null)return;
-        queue.start(id,list);open(0,true);
+        streams.clear();queue.start(id,list);open(0,true);
     }
     void jump(String id){
         if(Objects.equals(queue.current,id)){toggle();return;}
-        if(library.find(id)==null||!queue.items.contains(id))return;
+        if(find(id)==null||!queue.items.contains(id))return;
         queue.jump(id);open(0,true);
     }
     void toggle(){if(wanted)pause();else play();}
@@ -132,6 +153,7 @@ public final class PlaybackService extends Service {
             try {media.pause();pendingPosition=media.getCurrentPosition();}catch(RuntimeException ignored){}
         }
         wanted=false;
+        if(resolver!=null&&loading())releaseMedia();
         main.removeCallbacks(saveProgress);
         if(yieldFocus)abandon();
         if(foreground&&yieldFocus){stopForeground(STOP_FOREGROUND_DETACH);foreground=false;}
@@ -160,25 +182,65 @@ public final class PlaybackService extends Service {
     private void open(long pos,boolean start) {
         releaseMedia();pendingPosition=clampPosition(pos);wanted=start;error=null;
         MusicLibrary.Song song=current();
-        if(song==null||!library.file(song).isFile()){fail("设备上的文件不可读取，请重新导入。");return;}
+        if(song==null||(!song.online()&&!library.file(song).isFile())){fail("设备上的文件不可读取，请重新导入。");return;}
         if(start&&!promote())return;
+        if(song.online()){
+            if(!start){updateSession();return;}
+            resolver=new LXResolver(this,song,url->{
+                if(url==null)fail("音源不可用，请检查网络或更换音源。");
+                else prepare(url,true);
+            });
+            if(!resolver.hasSources()){fail("请先在「在线音乐 → 音源」中启用一个音源。");return;}
+            tryNextSource();
+        }else prepare(library.file(song).getPath(),false);
+    }
+    private void tryNextSource(){
+        if(!wanted||resolver==null)return;
+        main.removeCallbacks(saveProgress);
+        releasePlayer();
+        preparing=true;
+        updateSession();
+        resolver.next();
+    }
+    private void prepare(String source,boolean online){
         try {
             MediaPlayer m=new MediaPlayer();media=m;preparing=true;
             m.setAudioAttributes(attributes());
             m.setWakeMode(getApplicationContext(),PowerManager.PARTIAL_WAKE_LOCK);
-            m.setDataSource(library.file(song).getPath());
+            m.setDataSource(source);
             m.setOnPreparedListener(p->{
                 if(p!=media)return;
+                main.removeCallbacks(streamTimeout);
                 preparing=false;ready=true;
                 if(pendingPosition>0)try{p.seekTo(pendingPosition,MediaPlayer.SEEK_CLOSEST);}catch(RuntimeException ignored){}
                 if(wanted)actuallyPlay();else updateSession(pendingPosition);
             });
             m.setOnSeekCompleteListener(p->{if(p==media&&ready)updateSession();});
-            m.setOnCompletionListener(p->{if(p==media)next(true);});
-            m.setOnErrorListener((p,a,b)->{if(p==media)fail("系统无法解码这首歌。请尝试 MP3、FLAC、AAC 或 WAV。");return true;});
+            m.setOnCompletionListener(p->{if(p==media&&wanted)next(true);});
+            m.setOnErrorListener((p,a,b)->{
+                if(p!=media)return true;
+                if(!online)fail("系统无法解码这首歌。请尝试 MP3、FLAC、AAC 或 WAV。");
+                else if(wanted)tryNextSource();
+                else releaseMedia();
+                return true;
+            });
+            if(online){
+                main.postDelayed(streamTimeout,20000);
+                m.setOnInfoListener((p,what,extra)->{
+                    if(p!=media||!wanted||!ready)return false;
+                    if(what!=MediaPlayer.MEDIA_INFO_BUFFERING_START&&what!=MediaPlayer.MEDIA_INFO_BUFFERING_END)return false;
+                    buffering=what==MediaPlayer.MEDIA_INFO_BUFFERING_START;
+                    main.removeCallbacks(streamTimeout);
+                    if(buffering)main.postDelayed(streamTimeout,20000);
+                    updateSession();
+                    return true;
+                });
+            }
             m.prepareAsync();
             store(false);updateSession();
-        } catch(Exception e){fail("设备上的音频不可读取。");}
+        } catch(Exception e){
+            if(online)tryNextSource();else fail("设备上的音频不可读取。");
+        }
     }
     private void actuallyPlay() {
         if(!ready||media==null||!wanted)return;
@@ -187,7 +249,7 @@ public final class PlaybackService extends Service {
                 hasFocus=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
                 if(!hasFocus){fail("音频被系统或其他应用占用，请稍后重试。");return;}
             }
-            if(current()!=null&&position()>=current().length-70){pendingPosition=0;media.seekTo(0,MediaPlayer.SEEK_CLOSEST);}
+            if(duration()>0&&position()>=duration()-70){pendingPosition=0;media.seekTo(0,MediaPlayer.SEEK_CLOSEST);}
             media.setVolume(1,1);media.start();
             main.removeCallbacks(saveProgress);main.postDelayed(saveProgress,2000);updateSession();
         }catch(RuntimeException e){fail("无法开启播放，请稍后重试。");}
@@ -215,7 +277,12 @@ public final class PlaybackService extends Service {
         session.setActive(false);stopSelf();
     }
     private void releaseMedia(){
-        MediaPlayer old=media;media=null;ready=false;preparing=false;
+        if(resolver!=null){resolver.cancel();resolver=null;}
+        releasePlayer();
+    }
+    private void releasePlayer(){
+        main.removeCallbacks(streamTimeout);
+        MediaPlayer old=media;media=null;ready=false;preparing=false;buffering=false;
         if(old!=null)try{old.release();}catch(RuntimeException ignored){}
     }
 
@@ -231,9 +298,10 @@ public final class PlaybackService extends Service {
             error="系统未允许后台播放，请回到维音后再点播放。";wanted=false;updateSession();return false;
         }
     }
-    private long clampPosition(long value){MusicLibrary.Song s=current();return s==null?0:Math.min(Math.max(0,value),s.length);}
+    private long clampPosition(long value){return Math.min(Math.max(0,value),duration());}
     private void store(boolean sync){store(sync,position());}
     private void store(boolean sync,long pos){
+        if(!streams.isEmpty())return; // The saved queue only references offline copies.
         try{
             SharedPreferences.Editor edit=getSharedPreferences("playback",MODE_PRIVATE).edit()
                     .putString("state",queue.json(pos).toString());
@@ -242,24 +310,26 @@ public final class PlaybackService extends Service {
     }
 
     private void updateSession(){updateSession(position());}
+    // Android 13+ exempts MediaStyle notifications associated with an active MediaSession.
+    @android.annotation.SuppressLint("NotificationPermission")
     private void updateSession(long pos){
         MusicLibrary.Song song=current();revision++;
         if(song!=null){
             if(!song.id.equals(artID)){
                 artID=song.id;
-                cover=BitmapFactory.decodeFile(library.cover(song).getPath());
+                cover=song.online()?null:BitmapFactory.decodeFile(library.cover(song).getPath());
             }
             MediaMetadata.Builder builder=new MediaMetadata.Builder()
                  .putString(MediaMetadata.METADATA_KEY_TITLE,song.title)
                  .putString(MediaMetadata.METADATA_KEY_ARTIST,song.artist)
                  .putString(MediaMetadata.METADATA_KEY_ALBUM,song.album)
-                 .putLong(MediaMetadata.METADATA_KEY_DURATION,song.length)
+                 .putLong(MediaMetadata.METADATA_KEY_DURATION,duration())
                  .putString(MediaMetadata.METADATA_KEY_MEDIA_ID,song.id);
             if(cover!=null)builder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,cover);
             session.setMetadata(builder.build());
         }else session.setMetadata(null);
         final int playback=error!=null?PlaybackState.STATE_ERROR:
-                song==null?PlaybackState.STATE_NONE:preparing?PlaybackState.STATE_BUFFERING:
+                song==null?PlaybackState.STATE_NONE:loading()?PlaybackState.STATE_BUFFERING:
                 wanted?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED;
         PlaybackState.Builder progress=new PlaybackState.Builder()
                  .setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|

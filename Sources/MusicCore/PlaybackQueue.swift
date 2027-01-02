@@ -9,6 +9,7 @@ public enum RepeatMode: String, Codable, CaseIterable, Sendable {
 }
 
 public struct PlaybackQueue: Codable, Sendable {
+    private static let historyLimit = 200
     public private(set) var trackIDs: [String] = []
     public private(set) var currentID: String?
     public var repeatMode: RepeatMode = .all
@@ -62,7 +63,10 @@ public struct PlaybackQueue: Codable, Sendable {
         } else { nextID = trackIDs.first }
         guard let nextID else { return nil }
         remaining.removeAll { $0 == nextID }
-        if let currentID, currentID != nextID { history.append(currentID) }
+        if let currentID, currentID != nextID {
+            history.append(currentID)
+            if history.count > Self.historyLimit { history.removeFirst(history.count - Self.historyLimit) }
+        }
         currentID = nextID
         return nextID
     }
@@ -101,6 +105,7 @@ public struct PlaybackQueue: Codable, Sendable {
         trackIDs.removeAll { !validIDs.contains($0) }
         remaining.removeAll { !validIDs.contains($0) }
         history.removeAll { !validIDs.contains($0) }
+        if history.count > Self.historyLimit { history.removeFirst(history.count - Self.historyLimit) }
         forward.removeAll { !validIDs.contains($0) }
         if let currentID, !validIDs.contains(currentID) { self.currentID = nil }
     }

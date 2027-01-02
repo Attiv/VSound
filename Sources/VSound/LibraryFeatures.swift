@@ -90,10 +90,8 @@ extension AppModel {
     }
     func didStartCurrent() {
         guard let track = currentTrack else { return }
-        if tracks.contains(where: { $0.id == track.id }) {
-            recentIDs.removeAll { $0 == track.id }; recentIDs.insert(track.id, at: 0)
-            recentIDs = Array(recentIDs.prefix(200))
-        }
+        recentIDs.removeAll { $0 == track.id }; recentIDs.insert(track.id, at: 0)
+        recentIDs = Array(recentIDs.prefix(200))
         lyrics.load(track, online: onlineLyrics)
         scheduleSave()
     }
@@ -159,7 +157,16 @@ extension AppModel {
     }
     func addToPlaylist(_ ids: [String], playlistID: UUID) {
         guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
-        let known = Set(tracks.map(\.id)); playlists[index].append(ids.filter { known.contains($0) }); scheduleSave()
+        let lookup = trackLookup
+        // Accept session-opened and online search tracks as well as the
+        // scanned local library, otherwise adding from search silently did nothing.
+        let valid = ids.filter { lookup[$0] != nil }
+        let before = playlists[index].trackIDs.count
+        playlists[index].append(valid)
+        if valid.isEmpty { notice = "这首歌暂时无法加入歌单。" }
+        else if playlists[index].trackIDs.count == before { notice = "歌曲已经在「\(playlists[index].name)」中。" }
+        else { notice = "已添加到歌单「\(playlists[index].name)」。" }
+        scheduleSave()
     }
     func movePlaylistTracks(_ offsets: IndexSet, to destination: Int) {
         guard let index = playlists.firstIndex(where: { $0.id == selectedPlaylistID }), search.isEmpty else { return }

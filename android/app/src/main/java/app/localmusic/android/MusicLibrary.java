@@ -36,6 +36,13 @@ final class MusicLibrary {
             return new JSONObject().put("id",id).put("file",file).put("title",title).put("artist",artist)
                     .put("album",album).put("length",length).put("trackNumber",trackNumber);
         }
+        boolean online(){return id.contains(":");}
+        String platform(){
+            if(!online())return "";
+            return switch(id.substring(0,id.indexOf(":"))){
+                case "wy" -> "网易云";case "tx" -> "QQ音乐";case "kw" -> "酷我";default -> "酷狗";
+            };
+        }
         boolean matches(String text) {
             String all=(title+" "+artist+" "+album).toLowerCase(Locale.ROOT);
             for (String part : text.toLowerCase(Locale.ROOT).trim().split("\\s+"))

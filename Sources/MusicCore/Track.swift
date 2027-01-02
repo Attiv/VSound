@@ -47,6 +47,23 @@ public struct LibraryFolder: Identifiable, Codable, Sendable {
 }
 
 public enum MusicFormatting {
+    private static let numericEntity = try! NSRegularExpression(pattern: "&#(x[0-9a-fA-F]+|[0-9]+);")
+
+    static func decodeEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var result = text
+        for (encoded, decoded) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&nbsp;", " ")] {
+            result = result.replacingOccurrences(of: encoded, with: decoded)
+        }
+        for match in numericEntity.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+            guard let range = Range(match.range(at: 1), in: result), let full = Range(match.range, in: result) else { continue }
+            let digits = String(result[range])
+            let value = digits.hasPrefix("x") ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
+            if let value, let scalar = UnicodeScalar(value) { result.replaceSubrange(full, with: String(scalar)) }
+        }
+        return result.replacingOccurrences(of: "&amp;", with: "&")
+    }
+
     public static func time(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds > 0 else { return "0:00" }
         let value = Int(min(seconds, Double(Int.max / 2)))

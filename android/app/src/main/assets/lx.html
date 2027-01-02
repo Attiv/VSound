@@ -1,0 +1,49 @@
+<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'">
+<script type="text/plain" id="host">
+(() => {
+  let handler, sources = {}, serial = 0;
+  const pending = new Map();
+  self.lx = {
+    env: 'mobile',
+    EVENT_NAMES: {request: 'request', inited: 'inited'},
+    on(name, fn) { if (name === 'request') handler = fn; },
+    send(name, data) { if (name === 'inited') sources = data.sources || {}; },
+    request(url, options, callback) {
+      const id = ++serial;
+      pending.set(id, callback);
+      postMessage({id, url, options: options || {}});
+      return () => pending.delete(id);
+    }
+  };
+  self.onmessage = async ({data}) => {
+    if (data.id) {
+      const callback = pending.get(data.id);
+      pending.delete(data.id);
+      if (callback) {
+        const response = data.response;
+        if (response) { try { response.body = JSON.parse(response.body); } catch {} }
+        callback(response ? null : 'Request failed', response, response && response.body);
+      }
+      return;
+    }
+    try {
+      const {source, musicInfo} = data;
+      if (!handler || !sources[source]) throw Error('Unsupported platform');
+      const link = await handler({source, action: 'musicUrl', info: {type:'320k', musicInfo}});
+      postMessage({link});
+    } catch { postMessage({failed:true}); }
+  };
+})();
+</script>
+<script>
+onmessage = event => {
+  const port = event.ports[0], data = JSON.parse(event.data);
+  const code = document.getElementById('host').textContent + '\n' + data.script;
+  const worker = new Worker(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
+  worker.onmessage = e => port.postMessage(JSON.stringify(e.data));
+  worker.onerror = () => port.postMessage('{"failed":true}');
+  port.onmessage = e => worker.postMessage(JSON.parse(e.data));
+  worker.postMessage(data);
+};
+</script>

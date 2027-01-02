@@ -9,7 +9,7 @@ struct VSoundApp: App {
 
     var body: some Scene {
         Window("维音", id: "main") {
-            ContentView().environment(model).preferredColorScheme(.dark).tint(Theme.accent)
+            ContentView().environment(model).preferredColorScheme(Theme.colorScheme).tint(Theme.accent)
         }
         .defaultSize(width: 1260, height: 800)
         .windowStyle(.automatic)
@@ -18,24 +18,24 @@ struct VSoundApp: App {
             MusicCommands(model: model)
         }
         Window("均衡器", id: "equalizer") {
-            EqualizerView().environment(model).preferredColorScheme(.dark).tint(Theme.accent)
+            EqualizerView().environment(model).preferredColorScheme(Theme.colorScheme).tint(Theme.accent)
         }
         .defaultSize(width: 850, height: 700)
         .windowResizability(.contentSize)
         Window("迷你播放器", id: "mini") {
-            MiniPlayerView().environment(model).preferredColorScheme(.dark).tint(Theme.accent)
+            MiniPlayerView().environment(model).preferredColorScheme(Theme.colorScheme).tint(Theme.accent)
         }
         .defaultSize(width: 420, height: 140)
         .windowResizability(.contentSize)
         Window("网盘音乐", id: "cloud") {
-            CloudBrowserView().environment(model).preferredColorScheme(.dark).tint(Theme.accent)
+            CloudBrowserView().environment(model).preferredColorScheme(Theme.colorScheme).tint(Theme.accent)
         }
         .defaultSize(width: 900, height: 670)
         Window("下载与缓存", id: "downloads") {
-            CloudManagementView().environment(model).preferredColorScheme(.dark).tint(Theme.accent)
+            CloudManagementView().environment(model).preferredColorScheme(Theme.colorScheme).tint(Theme.accent)
         }.defaultSize(width: 700, height: 620)
         Settings {
-            SettingsView().environment(model).preferredColorScheme(.dark).tint(Theme.accent)
+            SettingsView().environment(model).preferredColorScheme(Theme.colorScheme).tint(Theme.accent)
         }
     }
 }
@@ -79,7 +79,7 @@ struct MusicCommands: Commands {
             Button("减小音量") { model.setVolume(model.volume - 0.05) }.keyboardShortcut(.downArrow)
         }
         CommandMenu("工具") {
-            Button("音乐曲库") { openWindow(id: "main") }.keyboardShortcut("1")
+            Button("音乐曲库") { model.showNowPlaying = false; openWindow(id: "main") }.keyboardShortcut("1")
             Button("均衡器") { openWindow(id: "equalizer") }.keyboardShortcut("e")
             Button("迷你播放器") { openWindow(id: "mini") }.keyboardShortcut("m", modifiers: [.command, .shift])
             Button("网盘音乐") { openWindow(id: "cloud") }.keyboardShortcut("d", modifiers: [.command, .shift])
@@ -90,7 +90,7 @@ struct MusicCommands: Commands {
             Button(model.preferences.desktopLyrics.locked ? "解锁桌面歌词" : "锁定桌面歌词") {
                 model.preferences.desktopLyrics.locked.toggle(); model.updatePreferences()
             }.disabled(!model.preferences.desktopLyrics.enabled)
-            Button("显示 / 隐藏歌词与队列") { model.showInspector.toggle() }.keyboardShortcut("l", modifiers: [.command, .shift])
+            Button(model.showNowPlaying ? "显示 / 隐藏播放队列" : "显示 / 隐藏歌词与队列") { model.showInspector.toggle() }.keyboardShortcut("l", modifiers: [.command, .shift])
         }
     }
 }

@@ -3,6 +3,7 @@ import CryptoKit
 
 /// The sandbox container path is not part of an identifier or persisted location.
 struct MobileSong: Codable, Identifiable, Hashable, Sendable, TrackSortItem {
+    var isOnline: Bool { id.contains(":") }
     let id: String
     let name: String
     let title: String

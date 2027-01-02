@@ -83,6 +83,34 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertEqual(fresh.currentID, "b")
         XCTAssertEqual(fresh.next(), "c")
     }
+
+    func testRepeatHistoryStaysBoundedAndKeepsRecentPreviousTracks() throws {
+        var queue = PlaybackQueue()
+        queue.start("a", in: ["a", "b"])
+        for _ in 0..<1_000 { _ = queue.next(automatic: true) }
+
+        let data = try JSONEncoder().encode(queue)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let history = try XCTUnwrap(encoded["history"] as? [String])
+        XCTAssertEqual(history.count, 200)
+        XCTAssertLessThan(data.count, 3_000)
+        XCTAssertEqual(queue.previous(), "b")
+    }
+
+    func testRestoringOldQueueTrimsHistoryWithoutLosingLatestEntry() throws {
+        var queue = PlaybackQueue()
+        queue.start("a", in: ["a", "b"])
+        let saved = try JSONEncoder().encode(queue)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        legacy["history"] = Array(repeating: "a", count: 500) + ["b"]
+        var restored = try JSONDecoder().decode(PlaybackQueue.self, from: JSONSerialization.data(withJSONObject: legacy))
+        restored.retain(["a", "b"])
+
+        let data = try JSONEncoder().encode(restored)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual((encoded["history"] as? [String])?.count, 200)
+        XCTAssertEqual(restored.previous(), "b")
+    }
 }
 
 final class LyricsTests: XCTestCase {

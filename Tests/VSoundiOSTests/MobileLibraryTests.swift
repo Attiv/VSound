@@ -1,9 +1,107 @@
 import XCTest
 import AVFoundation
+import Combine
 import MediaPlayer
 @testable import VSoundiOS
 
 final class MobileLibraryTests: XCTestCase {
+    @MainActor func testOnlineSourcesAndQueueIsolation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let player = MobilePlayer(store: MobileLibrary(paths: MobilePaths(root: root)), integratesWithSystem: false)
+        await player.restore()
+        let first = OnlineSearchResult(platform: "wy", platformName: "网易云", sourceID: "1", title: "First", artist: "A")
+        let second = OnlineSearchResult(platform: "tx", platformName: "QQ音乐", sourceID: "1", title: "Second", artist: "B")
+        XCTAssertNotEqual(first.id, second.id)
+        let fixture = MobileSource(script: OnlineSourceScript(urlString: "fixture.js"), code: """
+        lx.on(lx.EVENT_NAMES.request, ({info}) => new Promise(resolve => {
+          setTimeout(() => resolve('https://example.org/' + lx.env + '/' + info.musicInfo.songmid), 25)
+        }))
+        lx.send(lx.EVENT_NAMES.inited, { sources: {tx:{}, wy:{}} })
+        """)
+        try player.sources.save([fixture])
+        let saved = MobileSources(root: root)
+        XCTAssertThrowsError(try saved.add(fixture))
+        XCTAssertThrowsError(try saved.add(MobileSource(script: .init(urlString: "file:///bad.js"))))
+        let url = try await XCTUnwrap(saved.items.first).resolve(second)
+        XCTAssertEqual(url.absoluteString, "https://example.org/mobile/1")
+        player.startOnline(first, in: [first, second])
+        XCTAssertTrue(player.buffering)
+        await Task.yield()
+        player.next()
+        XCTAssertEqual(player.current?.id, second.id)
+        XCTAssertEqual(player.position, 0)
+        player.pause()
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertFalse(player.playing)
+        XCTAssertFalse(player.buffering)
+        await player.persist()
+        let record = try await player.store.read()
+        XCTAssertTrue(record.songs.isEmpty)
+        XCTAssertTrue(record.queue.trackIDs.isEmpty)
+        try player.sources.save([])
+        XCTAssertTrue(MobileSources(root: root).items.isEmpty)
+        player.play()
+        XCTAssertFalse(player.playing)
+        XCTAssertFalse(player.buffering)
+        XCTAssertTrue(player.error?.contains("启用一个音源") == true)
+    }
+
+    @MainActor func testOnlinePlaybackRetriesBadStreamsAndPreservesLocalProgress() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let tone = base.appendingPathComponent("tone.wav")
+        try makeTone(tone, frequency: 440)
+        let store = MobileLibrary(paths: MobilePaths(root: base.appendingPathComponent("App")))
+        var opened: [String] = []
+        let model = MobilePlayer(store: store, integratesWithSystem: false) { url in
+            if url.isFileURL { return AVPlayerItem(url: url) }
+            opened.append(url.lastPathComponent)
+            return AVPlayerItem(url: base.appendingPathComponent(url.lastPathComponent))
+        }
+        await model.restore()
+        await model.importSelections([tone])
+        let local = try XCTUnwrap(model.state.songs.first)
+        model.start(local, in: [local]); model.pause(); model.seek(1.25)
+        let song = OnlineSearchResult(platform: "kw", platformName: "酷我", sourceID: "42", title: "Test", artist: "A")
+        func source(_ name: String, scheme: String = "https", enabled: Bool = true) -> MobileSource {
+            MobileSource(script: .init(urlString: name + ".js", enabled: enabled), code: """
+                lx.on('request', () => '\(scheme)://example.org/\(name).wav')
+                lx.send('inited', {sources: {kw:{}}})
+                """)
+        }
+        try model.sources.save([source("disabled", enabled: false), source("unsafe", scheme: "http"),
+                                source("missing"), source("tone"), source("unused")])
+        model.startOnline(song, in: [song])
+        let advanced = expectation(description: "replacement audio plays")
+        let subscription = model.$position.first(where: { $0 > 0.1 }).sink { _ in advanced.fulfill() }
+        await fulfillment(of: [advanced], timeout: 4)
+        subscription.cancel()
+        XCTAssertEqual(opened, ["missing.wav", "tone.wav"])
+        XCTAssertEqual(model.current?.id, song.id)
+        XCTAssertTrue(model.playing)
+        XCTAssertFalse(model.buffering)
+        XCTAssertNil(model.error)
+        model.pause()
+        model.favorite(song.song)
+        await model.persist()
+        let restored = try await store.read()
+        XCTAssertEqual(restored.songs.map(\.id), [local.id])
+        XCTAssertEqual(restored.queue.currentID, local.id)
+        XCTAssertEqual(restored.position, 1.25, accuracy: 0.05)
+        XCTAssertTrue(restored.favorites.isEmpty)
+
+        try model.sources.save([source("missing")])
+        model.startOnline(song, in: [song])
+        let failed = expectation(description: "exhausted sources stop buffering")
+        let failure = model.$error.compactMap { $0 }.first().sink { _ in failed.fulfill() }
+        await fulfillment(of: [failed], timeout: 4)
+        failure.cancel()
+        XCTAssertFalse(model.buffering)
+        XCTAssertFalse(model.playing)
+    }
+
     func testCopyDedupDecodeAndReloadWithoutSourceFile() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: base) }
@@ -119,6 +217,10 @@ final class MobileLibraryTests: XCTestCase {
         let song = try XCTUnwrap(model.state.songs.first)
         model.start(song, in: [song])
         XCTAssertTrue(model.playing)
+        let started = expectation(description: "system playback started")
+        let progress = model.$position.first(where: { $0 > 0 }).sink { _ in started.fulfill() }
+        await fulfillment(of: [started], timeout: 4)
+        progress.cancel()
         XCTAssertEqual(AVAudioSession.sharedInstance().category, .playback)
         let nowPlaying = MPNowPlayingInfoCenter.default()
         XCTAssertEqual(nowPlaying.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String, "System Tone")

@@ -1,0 +1,5 @@
+<resources>
+    <style name="VSoundTheme" parent="VSoundBaseTheme">
+        <item name="android:windowLightNavigationBar">?android:attr/windowLightStatusBar</item>
+    </style>
+</resources>

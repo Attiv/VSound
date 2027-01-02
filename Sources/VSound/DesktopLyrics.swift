@@ -57,12 +57,13 @@ private struct DesktopLyricsView: View {
             }
             let visible = settings.showsTranslation ? text : String(text.split(separator: "\n", omittingEmptySubsequences: false).first ?? "")
             Text(visible).font(.system(size: settings.fontSize, weight: .semibold)).multilineTextAlignment(.center)
-                .foregroundStyle(Theme.accent).shadow(color: .black.opacity(0.8), radius: 2, y: 1)
+                .foregroundStyle(Theme.accent).shadow(color: Theme.canvas.opacity(0.9), radius: 2, y: 1)
                 .lineLimit(4).minimumScaleFactor(0.65).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentTransition(.opacity).animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: visible)
                 .allowsHitTesting(false)
         }.padding(.horizontal, 22).padding(.vertical, 12)
             .background(Theme.canvas.opacity(settings.opacity), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
+            .environment(\.colorScheme, Theme.colorScheme)
     }
 }

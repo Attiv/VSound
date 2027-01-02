@@ -32,4 +32,21 @@ public class PlayQueueTest {
         assertEquals("b",q.next(true));
         assertEquals("c",q.next(false));
     }
+
+    @Test public void temporaryOnlineQueuePreservesLocalSnapshotAndHistory() throws Exception {
+        PlayQueue q=new PlayQueue();
+        q.start("a",Arrays.asList("a","b","c"));
+        q.next(false);
+        var saved=q.json(4259);
+        q.start("wy:1",Arrays.asList("wy:1","tx:1","kw:2"));
+        assertEquals("tx:1",q.next(true));
+        assertEquals("wy:1",q.previous());
+        q.remove("tx:1");
+        assertEquals(Arrays.asList("kw:2"),q.upcoming());
+        PlayQueue restored=PlayQueue.read(saved);
+        assertEquals(4259,saved.getLong("position"));
+        assertEquals("b",restored.current);
+        assertEquals(Arrays.asList("c"),restored.upcoming());
+        assertEquals("a",restored.previous());
+    }
 }

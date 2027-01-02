@@ -7,23 +7,52 @@ struct TrackTable: View {
     @Environment(AppModel.self) private var model
     @State private var selectedID: String?
     var body: some View {
-        Table(tracks, selection: $selectedID) {
+        // Read observable state here instead of inside the TableColumn
+        // closures: otherwise clicking the heart can add the id while the
+        // row itself never refreshes its icon.
+        let favorites = model.favorites
+        let currentID = model.queue.currentID
+        let isPlaying = model.player.isPlaying
+        let busyID = model.onlineBusyID
+        let busyText = model.onlineBusyText
+        let onlineInfo = model.onlineInfo
+        let activeInfo = model.onlineActiveInfo
+        return Table(tracks, selection: $selectedID) {
             TableColumn("歌曲") { track in
                 HStack(spacing: 11) {
                     CoverArt(track: track, radius: 6).frame(width: 38, height: 38)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(track.title).font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(model.queue.currentID == track.id ? Theme.accent : Color.primary).lineLimit(1)
-                        Text(track.artist).font(.system(size: 10)).foregroundStyle(Theme.muted).lineLimit(1)
+                            .foregroundStyle(currentID == track.id ? Theme.accent : Color.primary).lineLimit(1)
+                        if busyID == track.id {
+                            HStack(spacing: 5) {
+                                ProgressView().controlSize(.mini)
+                                Text(busyText).font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(Theme.accent).lineLimit(1)
+                            }
+                        } else {
+                            HStack(spacing: 5) {
+                                Text(track.artist).font(.system(size: 10)).foregroundStyle(Theme.muted).lineLimit(1)
+                                if let name = AppModel.onlinePlatformLabel(original: onlineInfo[track.id], active: activeInfo[track.id]), !name.isEmpty {
+                                    Text(name).font(.system(size: 8, weight: .semibold))
+                                        .foregroundStyle(Theme.accent)
+                                        .padding(.horizontal, 5).padding(.vertical, 2)
+                                        .background(Theme.accent.opacity(0.12), in: Capsule())
+                                        .fixedSize()
+                                }
+                            }
+                        }
                     }
                     .draggable(track.id)
                     Spacer(minLength: 0)
-                    if model.queue.currentID == track.id {
-                        Image(systemName: model.player.isPlaying ? "waveform" : "pause.fill")
+                    if busyID == track.id {
+                        ProgressView().controlSize(.small).accessibilityLabel("正在连接音源")
+                    } else if currentID == track.id {
+                        Image(systemName: isPlaying ? "waveform" : "pause.fill")
                             .foregroundStyle(Theme.accent).font(.system(size: 11)).accessibilityLabel("当前歌曲")
                     }
                 }.frame(height: 52)
-            }.width(min: 190, ideal: 260)
+            }.width(min: 190, ideal: 280)
             TableColumn("专辑") { track in
                 Text(track.album).font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
             }.width(min: 80, ideal: 130)
@@ -31,11 +60,16 @@ struct TrackTable: View {
                 Text(MusicFormatting.time(track.duration)).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.muted)
             }.width(47)
             TableColumn("") { track in
+                let favorite = favorites.contains(track.id)
                 Button { model.toggleFavorite(track) } label: {
-                    Image(systemName: model.favorites.contains(track.id) ? "heart.fill" : "heart")
-                        .foregroundStyle(model.favorites.contains(track.id) ? Theme.accent : Theme.muted.opacity(0.55))
-                }.buttonStyle(.plain).help("收藏 / 取消收藏").accessibilityLabel("收藏或取消收藏 \(track.title)")
-            }.width(28)
+                    Image(systemName: favorite ? "heart.fill" : "heart")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(favorite ? Theme.accent : Theme.muted.opacity(0.7))
+                        .frame(width: 26, height: 26).contentShape(Rectangle())
+                }.buttonStyle(.borderless)
+                    .help(favorite ? "取消收藏" : "收藏")
+                    .accessibilityLabel(favorite ? "取消收藏 \(track.title)" : "收藏 \(track.title)")
+            }.width(34)
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .scrollContentBackground(.hidden)
@@ -48,11 +82,14 @@ struct TrackTable: View {
                     ForEach(model.playlists) { playlist in
                         Button(playlist.name) { model.addToPlaylist(tracks.filter { ids.contains($0.id) }.map(\.id), playlistID: playlist.id) }
                     }
+                    if !model.playlists.isEmpty { Divider() }
                     Button("新建歌单…", action: model.createPlaylist)
                 }
                 Divider()
                 Button(model.favorites.contains(track.id) ? "取消收藏" : "收藏") { model.toggleFavorite(track) }
-                Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([track.url]) }
+                if track.url.isFileURL {
+                    Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([track.url]) }
+                }
             }
         } primaryAction: { ids in
             if let id = ids.first, let track = tracks.first(where: { $0.id == id }) { model.play(track, in: tracks) }
@@ -121,18 +158,41 @@ struct PlaylistTracksView: View {
         if tracks.isEmpty {
             ContentUnavailableView("把喜欢的歌放进来", systemImage: "music.note.list",
                                    description: Text("在所有歌曲中右键添加到歌单，或把歌曲拖到侧栏的歌单。M3U 中未加入曲库的歌曲需要先添加音乐文件夹。"))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            let busyID = model.onlineBusyID
+            let busyText = model.onlineBusyText
+            let currentID = model.queue.currentID
+            let onlineInfo = model.onlineInfo
+            let activeInfo = model.onlineActiveInfo
             List {
                 ForEach(tracks) { track in
                     HStack(spacing: 12) {
                         CoverArt(track: track, radius: 5).frame(width: 38, height: 38)
                         Button { model.play(track, in: tracks) } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(track.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                Text(track.artist).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(track.title).font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(currentID == track.id ? Theme.accent : Color.primary).lineLimit(1)
+                                HStack(spacing: 5) {
+                                    Text(track.artist).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                                    if let name = AppModel.onlinePlatformLabel(original: onlineInfo[track.id], active: activeInfo[track.id]), !name.isEmpty {
+                                        Text(name).font(.system(size: 8, weight: .semibold))
+                                            .foregroundStyle(Theme.accent)
+                                            .padding(.horizontal, 5).padding(.vertical, 2)
+                                            .background(Theme.accent.opacity(0.12), in: Capsule())
+                                            .fixedSize()
+                                    }
+                                }
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                        Text(MusicFormatting.time(track.duration)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        if busyID == track.id {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text(busyText).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.accent).lineLimit(1)
+                            }
+                        } else {
+                            Text(MusicFormatting.time(track.duration)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        }
                         Menu {
                             Button("下一首播放") { model.enqueue(track, next: true) }
                             if let index = tracks.firstIndex(where: { $0.id == track.id }) {

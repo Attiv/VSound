@@ -14,12 +14,23 @@ public final class AudioPlayer {
     public var onEnded: (() -> Void)?
     public var onAdvanced: ((String) -> Void)?
     public var onStateChanged: (() -> Void)?
+    /// Reports a remote stream failure after the item had already been handed
+    /// to AVPlayer. Initial load failures are thrown by `loadRemoteAndWait`.
+    public var onRemoteFailure: ((String, String) -> Void)?
+    /// True while AVPlayer is waiting for a remote item to become ready or
+    /// buffering more data during playback.
+    public private(set) var isBuffering = false
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let nodes = [AVAudioPlayerNode(), AVAudioPlayerNode()]
     @ObservationIgnored private let gains = [AVAudioUnitEQ(numberOfBands: 0), AVAudioUnitEQ(numberOfBands: 0)]
     @ObservationIgnored private let mix = AVAudioMixerNode()
     @ObservationIgnored private let equalizer = AVAudioUnitEQ(numberOfBands: EQSettings.frequencies.count)
+    @ObservationIgnored private let remotePlayer = AVPlayer()
     @ObservationIgnored private var current: Deck?
+    @ObservationIgnored private var remoteTrack: Track?
+    @ObservationIgnored private var remoteItemObservation: NSKeyValueObservation?
+    @ObservationIgnored private var remoteDurationObservation: NSKeyValueObservation?
+    @ObservationIgnored private var remoteEndObserver: NSObjectProtocol?
     @ObservationIgnored private var standby: Deck?
     @ObservationIgnored private var fading: Deck?
     @ObservationIgnored private var nextTrack: Track?
@@ -40,6 +51,7 @@ public final class AudioPlayer {
     @ObservationIgnored private var lastRecoveryAt = Date.distantPast
     @ObservationIgnored private var recoveryCount = 0
     @ObservationIgnored private var recovering = false
+    @ObservationIgnored private var remoteWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
 
     private struct Deck {
         var token: UUID
@@ -63,6 +75,12 @@ public final class AudioPlayer {
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.recoverConfiguration() }
         }
+        remoteEndObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor [weak self] in
+                guard let self, let item = note.object as? AVPlayerItem, item === self.remotePlayer.currentItem else { return }
+                self.endCurrentTrack()
+            }
+        }
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in Task { @MainActor [weak self] in self?.tick() } }
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -70,11 +88,14 @@ public final class AudioPlayer {
     deinit {
         eqRamp?.cancel(); timer?.invalidate()
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let remoteEndObserver { NotificationCenter.default.removeObserver(remoteEndObserver) }
+        remoteItemObservation?.invalidate(); remoteDurationObservation?.invalidate()
         current?.stream.cancel(); standby?.stream.cancel(); fading?.stream.cancel()
     }
 
     public func load(_ track: Track, at seconds: Double = 0, autoplay: Bool = true, gain: Float = 0) throws {
         eqRamp?.cancel()
+        clearRemote()
         current?.stream.cancel(); current = nil
         cancelUpcoming(); finishFade()
         isPlaying = false; loadedID = nil
@@ -93,6 +114,9 @@ public final class AudioPlayer {
         }
     }
     public func play() throws {
+        if remoteTrack != nil {
+            remotePlayer.play(); isPlaying = true; error = nil; onStateChanged?(); return
+        }
         guard let deck = current else { return }
         if position >= duration { try load(deck.track, autoplay: false, gain: deck.gain) }
         do {
@@ -105,15 +129,21 @@ public final class AudioPlayer {
     }
     public func pause() {
         tick(); cancelUpcoming(); finishFade()
+        if remoteTrack != nil { remotePlayer.pause(); isBuffering = false }
         if let current { nodes[current.index].pause() }
         isPlaying = false; onStateChanged?()
     }
     public func stop() {
-        cancelUpcoming(); finishFade(); current?.stream.cancel(); current = nil
+        cancelUpcoming(); finishFade(); clearRemote(); current?.stream.cancel(); current = nil
         engine.stop(); isPlaying = false; position = 0; duration = 0; loadedID = nil
         onStateChanged?()
     }
     public func seek(to seconds: Double) throws {
+        if remoteTrack != nil {
+            let value = min(max(0, seconds), max(0, duration))
+            remotePlayer.seek(to: CMTime(seconds: value, preferredTimescale: 600))
+            position = value; onStateChanged?(); return
+        }
         guard let deck = current, seconds.isFinite else { return }
         let wasPlaying = isPlaying
         try load(deck.track, at: min(max(0, seconds), max(0, duration - 0.001)), autoplay: wasPlaying, gain: deck.gain)
@@ -122,6 +152,105 @@ public final class AudioPlayer {
     public func setVolume(_ volume: Float) {
         currentVolume = volume.isFinite ? min(1, max(0, volume)) : 0.7
         engine.mainMixerNode.outputVolume = currentVolume
+        remotePlayer.volume = currentVolume
+    }
+    /// Loads an expiring online URL without putting it in the local library.
+    /// Remote playback uses AVPlayer because the desktop PCM pipeline requires a local AVAudioFile.
+    public func loadRemote(_ track: Track, from url: URL, at seconds: Double = 0, autoplay: Bool = true) {
+        installRemote(track, from: url, at: seconds, autoplay: autoplay)
+    }
+
+    /// Loads a remote URL and suspends until AVPlayer reports it ready to
+    /// play, so callers can keep showing progress and fall back to another
+    /// source when the stream fails or stalls before becoming ready.
+    public func loadRemoteAndWait(_ track: Track, from url: URL, at seconds: Double = 0,
+                                  autoplay: Bool = true, timeout: TimeInterval = 15) async throws {
+        try Task.checkCancellation()
+        installRemote(track, from: url, at: seconds, autoplay: autoplay)
+        guard let item = remotePlayer.currentItem else { throw RemotePlaybackError.failed("在线音频无法播放。") }
+        if item.status == .readyToPlay { isBuffering = false; return }
+        if item.status == .failed {
+            throw RemotePlaybackError.failed(item.error?.localizedDescription ?? "在线音频无法播放。")
+        }
+        let id = UUID()
+        let timeoutTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
+            self?.finishRemoteWaiter(id, throwing: RemotePlaybackError.timeout)
+        }
+        defer { timeoutTask.cancel() }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                remoteWaiters[id] = continuation
+                if let current = remotePlayer.currentItem {
+                    if current.status == .readyToPlay {
+                        isBuffering = false
+                        finishRemoteWaiter(id)
+                    } else if current.status == .failed {
+                        finishRemoteWaiter(id, throwing: RemotePlaybackError.failed(current.error?.localizedDescription ?? "在线音频无法播放。"))
+                    }
+                } else {
+                    finishRemoteWaiter(id, throwing: CancellationError())
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.finishRemoteWaiter(id, throwing: CancellationError()) }
+        }
+        try Task.checkCancellation()
+        guard item === remotePlayer.currentItem else { throw CancellationError() }
+        if item.status == .failed {
+            throw RemotePlaybackError.failed(item.error?.localizedDescription ?? "在线音频无法播放。")
+        }
+    }
+
+    private func installRemote(_ track: Track, from url: URL, at seconds: Double, autoplay: Bool) {
+        eqRamp?.cancel(); current?.stream.cancel(); current = nil
+        cancelUpcoming(); finishFade(); engine.stop(); clearRemote()
+        let item = AVPlayerItem(url: url)
+        remoteTrack = track; remotePlayer.replaceCurrentItem(with: item); remotePlayer.volume = currentVolume
+        isPlaying = autoplay; isBuffering = true; loadedID = track.id; duration = 0
+        position = max(0, seconds); error = nil
+        remoteItemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak item] _, _ in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, item === self.remotePlayer.currentItem else { return }
+                switch item.status {
+                case .failed:
+                    let message = item.error?.localizedDescription ?? "在线音频无法播放。"
+                    self.isPlaying = false; self.isBuffering = false; self.error = message
+                    self.finishRemoteWaiters(throwing: RemotePlaybackError.failed(message))
+                    self.onRemoteFailure?(track.id, message)
+                    self.onStateChanged?()
+                case .readyToPlay:
+                    self.isBuffering = false
+                    self.finishRemoteWaiters()
+                    if self.isPlaying { self.remotePlayer.play() }
+                    self.onStateChanged?()
+                default:
+                    break
+                }
+            }
+        }
+        remoteDurationObservation = item.observe(\.duration, options: [.new]) { [weak self, weak item] _, _ in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, item === self.remotePlayer.currentItem else { return }
+                let value = item.duration.seconds
+                if value.isFinite, value > 0 { self.duration = value; self.position = min(self.position, value) }
+            }
+        }
+        if autoplay { remotePlayer.play() }
+        onStateChanged?()
+    }
+
+    private func finishRemoteWaiter(_ id: UUID, throwing error: Error? = nil) {
+        guard let continuation = remoteWaiters.removeValue(forKey: id) else { return }
+        if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+    }
+
+    private func finishRemoteWaiters(throwing error: Error? = nil) {
+        let pending = remoteWaiters
+        remoteWaiters.removeAll()
+        for (_, continuation) in pending {
+            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+        }
     }
     public func setLoudnessGain(_ gain: Float) {
         guard var deck = current else { return }
@@ -201,6 +330,13 @@ public final class AudioPlayer {
     private func cancelUpcoming() {
         standby?.stream.cancel(); standby = nil; attemptedPreparation = false
     }
+    private func clearRemote() {
+        remotePlayer.pause(); remotePlayer.replaceCurrentItem(with: nil)
+        remoteItemObservation?.invalidate(); remoteItemObservation = nil
+        remoteDurationObservation?.invalidate(); remoteDurationObservation = nil
+        remoteTrack = nil; isBuffering = false
+        finishRemoteWaiters(throwing: CancellationError())
+    }
     private func finishFade() {
         fading?.stream.cancel(); fading = nil
         if let current { nodes[current.index].volume = 1 }
@@ -247,10 +383,12 @@ public final class AudioPlayer {
         endCurrentTrack()
     }
     private func endCurrentTrack() {
+        guard isPlaying else { return }
         position = duration; isPlaying = false; finishFade()
         onEnded?(); onStateChanged?()
     }
     private func tick() {
+        if remoteTrack != nil { tickRemote(); return }
         guard isPlaying, let deck = current else { return }
         var advanced = false
         if let render = nodes[deck.index].lastRenderTime, let clock = nodes[deck.index].playerTime(forNodeTime: render), clock.sampleRate > 0 {
@@ -269,6 +407,20 @@ public final class AudioPlayer {
         }
         if let current { prepareUpcoming(current) }
         maintainPlayback()
+    }
+    private func tickRemote() {
+        guard let item = remotePlayer.currentItem else { return }
+        if isPlaying {
+            let waiting = remotePlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            if isBuffering != waiting { isBuffering = waiting }
+        }
+        let current = remotePlayer.currentTime().seconds
+        let total = item.duration.seconds
+        if total.isFinite, total > 0 { duration = total }
+        if current.isFinite, current >= 0 { position = min(duration > 0 ? duration : current, current) }
+        // AVPlayer can miss its end notification after a route or network change.
+        // Use the observed duration as a fallback so the queue never stays full and paused.
+        if isPlaying, total.isFinite, total > 0, current >= total - 0.05 { endCurrentTrack() }
     }
     /// Keeps playback alive when the engine stops underneath us (device changes,
     /// failed route switches) or when a node goes silent without reporting end.
@@ -312,5 +464,17 @@ public final class AudioPlayer {
     private func recoverConfiguration() {
         guard isPlaying, current != nil else { return }
         recoverPlayback()
+    }
+}
+
+public enum RemotePlaybackError: LocalizedError {
+    case timeout
+    case failed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .timeout: "连接音频流超时。"
+        case .failed(let message): message
+        }
     }
 }

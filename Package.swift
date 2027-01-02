@@ -11,7 +11,8 @@ let package = Package(
     targets: [
         .target(name: "MusicCore"),
         .executableTarget(name: "VSound", dependencies: ["MusicCore"]),
-        .testTarget(name: "MusicCoreTests", dependencies: ["MusicCore"])
+        .testTarget(name: "MusicCoreTests", dependencies: ["MusicCore"]),
+        .testTarget(name: "VSoundTests", dependencies: ["VSound", "MusicCore"])
     ],
     swiftLanguageModes: [.v5]
 )

@@ -112,6 +112,7 @@ struct CloudBrowserView: View {
                 } else if cloud.visibleItems.isEmpty {
                     ContentUnavailableView("这里没有可显示的音乐", systemImage: "music.note.list",
                                            description: Text("支持文件夹、常见音频和 LRC 歌词，可返回上一级浏览。"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List(cloud.visibleItems) { item in
                         HStack(spacing: 13) {

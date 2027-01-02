@@ -5,13 +5,13 @@ import Observation
 import UniformTypeIdentifiers
 
 enum LibraryPage: String, CaseIterable, Identifiable {
-    case songs, albums, artists, favorites, recent
+    case songs, albums, artists, favorites, recent, online
     var id: String { rawValue }
     var title: String {
-        switch self { case .songs: "所有歌曲"; case .albums: "专辑"; case .artists: "歌手"; case .favorites: "我的收藏"; case .recent: "最近播放" }
+        switch self { case .songs: "所有歌曲"; case .albums: "专辑"; case .artists: "歌手"; case .favorites: "我的收藏"; case .recent: "最近播放"; case .online: "在线音乐" }
     }
     var symbol: String {
-        switch self { case .songs: "music.note.list"; case .albums: "square.stack"; case .artists: "person.2"; case .favorites: "heart"; case .recent: "clock" }
+        switch self { case .songs: "music.note.list"; case .albums: "square.stack"; case .artists: "person.2"; case .favorites: "heart"; case .recent: "clock"; case .online: "dot.radiowaves.left.and.right" }
     }
 }
 
@@ -19,6 +19,7 @@ enum LibraryPage: String, CaseIterable, Identifiable {
 final class AppModel {
     static let openedFolderID = UUID()
     var tracks: [Track] = []
+    var onlineTracks: [Track] = []
     /// Files opened from Finder or dropped onto the app that are not part of a
     /// scanned folder. They play for this session but are not written to the
     /// library, so a later launch never shows an unreadable ghost entry.
@@ -59,10 +60,24 @@ final class AppModel {
     var showInspector = true
     var settingsTab = "general"
     var inspectorTab = "lyrics"
+    var showNowPlaying = false
     var isImporting = false
     var importCount = 0
     var notice: String?
     var error: String?
+    var onlineResults: [OnlineSearchResult] = []
+    var onlineSources: [OnlineSourceScript] = []
+    var onlineStatus: String?
+    var onlineLoadingID: String?
+    var onlineSearching = false
+    /// Text in the online search box, kept when browsing other pages so
+    /// coming back restores both the query and its results.
+    var onlineQuery = ""
+    /// Current search results and tracks still used by a saved view or queue.
+    var onlineInfo: [String: OnlineSearchResult] = [:]
+    /// The result that is actually resolving or playing for a track id. It
+    /// differs from `onlineInfo` when playback automatically switched sources.
+    var onlineActiveInfo: [String: OnlineSearchResult] = [:]
     var unavailableFolders: Set<UUID> = []
     let player = AudioPlayer()
     let lyrics: LyricsModel
@@ -76,6 +91,13 @@ final class AppModel {
     @ObservationIgnored private var saveTimer: Timer?
     @ObservationIgnored private var scopedURLs: [UUID: URL] = [:]
     @ObservationIgnored private var openedScopedURLs: [String: URL] = [:]
+    @ObservationIgnored var onlineRuntimes: [String: LXSourceRuntime] = [:]
+    @ObservationIgnored var onlineSearchTask: Task<Void, Never>?
+    @ObservationIgnored var onlineLoadTask: Task<Void, Never>?
+    @ObservationIgnored var onlineSearchGeneration = 0
+    @ObservationIgnored var onlineResultQuery: String?
+    @ObservationIgnored var onlineScriptID: String?
+    @ObservationIgnored var onlineRetryCount = 0
     @ObservationIgnored private var canSave = true
     @ObservationIgnored private var remote: RemoteControl?
 
@@ -84,6 +106,7 @@ final class AppModel {
         scanner = LibraryScanner(artworkDirectory: store.artworkDirectory)
         lyrics = LyricsModel(client: LyricsClient(directory: store.lyricsDirectory))
         cloud = CloudModel(directory: store.cloudMusicDirectory)
+        onlineSources = Self.loadOnlineSources()
         do {
             let state = try store.load()
             tracks = state.tracks; folders = state.folders; favorites = state.favorites
@@ -94,11 +117,15 @@ final class AppModel {
             hotKeys = state.hotKeys; hotKeysEnabled = state.hotKeysEnabled
             playlists = state.playlists ?? []; preferences = state.preferences ?? PlayerPreferences()
             loudnessRecords = state.loudnessRecords ?? [:]
+            for result in state.onlineResults ?? [] {
+                onlineInfo[Self.onlineTrackID(for: result)] = result
+            }
             lyrics.sources = preferences.lyricSources
             restoreFolderAccess()
-            queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)))
+            queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)).union(onlineInfo.keys))
             if let track = currentTrack, FileManager.default.fileExists(atPath: track.url.path) {
                 try? player.load(track, at: state.position, autoplay: false, gain: loudnessGain(track))
+                showNowPlaying = true
                 lyrics.load(track, online: onlineLyrics)
             }
         } catch {
@@ -120,6 +147,9 @@ final class AppModel {
         player.onStateChanged = { [weak self] in
             self?.remote?.update()
             self?.scheduleSave()
+        }
+        player.onRemoteFailure = { [weak self] id, message in
+            self?.handleRemoteFailure(trackID: id, message: message)
         }
         shortcuts.onAction = { [weak self] action in
             switch action { case .playPause: self?.togglePlayback(); case .previous: self?.previous(); case .next: self?.next() }
@@ -145,8 +175,43 @@ final class AppModel {
     var currentTrack: Track? { queue.currentID.flatMap(track(for:)) }
     func track(for id: String) -> Track? {
         tracks.first { $0.id == id } ?? openedTracks.first { $0.id == id }
+            ?? onlineTracks.first { $0.id == id } ?? onlineInfo[id].map(Self.onlineTrack(from:))
     }
-    var hasPlayableTracks: Bool { !tracks.isEmpty || !openedTracks.isEmpty }
+    /// Resolves every library, session-opened and known online track by id.
+    var trackLookup: [String: Track] {
+        var lookup = Dictionary((tracks + openedTracks + onlineTracks).map { ($0.id, $0) },
+                                uniquingKeysWith: { first, _ in first })
+        for (id, result) in onlineInfo where lookup[id] == nil {
+            lookup[id] = Self.onlineTrack(from: result)
+        }
+        return lookup
+    }
+    var hasPlayableTracks: Bool { !tracks.isEmpty || !openedTracks.isEmpty || !onlineTracks.isEmpty }
+
+    /// The online track that is currently resolving or buffering, if any.
+    var onlineBusyID: String? {
+        if let id = onlineLoadingID { return id }
+        return player.isBuffering ? player.loadedID : nil
+    }
+    var onlineBusyText: String {
+        if onlineLoadingID != nil, let status = onlineStatus { return status }
+        if player.isBuffering { return "正在缓冲…" }
+        return onlineStatus ?? "正在连接音源…"
+    }
+    func onlinePlatformLabel(for id: String) -> String? {
+        Self.onlinePlatformLabel(original: onlineInfo[id], active: onlineActiveInfo[id])
+    }
+    static func onlinePlatformLabel(original: OnlineSearchResult?, active: OnlineSearchResult?) -> String? {
+        guard let info = active ?? original else { return nil }
+        if let original, info.id != original.id {
+            return "\(info.platformName) · 换源"
+        }
+        return info.platformName
+    }
+
+    var referencedTrackIDs: Set<String> {
+        favorites.union(recentIDs).union(queue.trackIDs).union(playlists.flatMap(\.trackIDs))
+    }
 
     var currentPresetName: String {
         EQPreset.builtIn.first { $0.id == equalizer.presetID }?.name
@@ -154,20 +219,25 @@ final class AppModel {
     }
     var folderTitle: String? { folders.first { $0.id == selectedFolderID }?.name }
     var visibleTracks: [Track] {
-        var result = tracks
-        if page == .songs, selectedFolderID == nil, selectedPlaylistID == nil {
-            let known = Set(tracks.map(\.id))
-            result += openedTracks.filter { !known.contains($0.id) }
-        }
+        if page == .online { return onlineTracks }
+        var result: [Track]
         if let playlist = selectedPlaylist {
-            let lookup = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let lookup = trackLookup
             result = playlist.trackIDs.compactMap { lookup[$0] }
         } else if let selectedFolderID, let folder = folders.first(where: { $0.id == selectedFolderID }) {
-            result = result.filter { Self.isInside($0.url, folder: folder.url) }
-        } else if page == .favorites { result = result.filter { favorites.contains($0.id) } }
-        else if page == .recent {
-            let lookup = Dictionary((tracks + openedTracks).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            result = tracks.filter { Self.isInside($0.url, folder: folder.url) }
+        } else if page == .favorites {
+            let lookup = trackLookup
+            result = favorites.compactMap { lookup[$0] }
+        } else if page == .recent {
+            let lookup = trackLookup
             result = recentIDs.compactMap { lookup[$0] }
+        } else {
+            result = tracks
+            if page == .songs, selectedFolderID == nil, selectedPlaylistID == nil {
+                let known = Set(tracks.map(\.id))
+                result += openedTracks.filter { !known.contains($0.id) }
+            }
         }
         if let selectedGroup {
             result = result.filter { page == .albums ? $0.albumID == selectedGroup : $0.artist == selectedGroup }
@@ -188,7 +258,13 @@ final class AppModel {
     }
 
     func navigate(_ page: LibraryPage, folderID: UUID? = nil) {
-        self.page = page; selectedFolderID = folderID; selectedPlaylistID = nil; selectedGroup = nil; search = ""
+        showNowPlaying = false
+        let wasOnline = self.page == .online && selectedPlaylistID == nil && selectedFolderID == nil
+        if wasOnline, page != .online { onlineQuery = search }
+        self.page = page; selectedFolderID = folderID; selectedPlaylistID = nil; selectedGroup = nil
+        // Returning to online music restores the query (and results) instead
+        // of clearing the search box.
+        search = page == .online ? onlineQuery : ""
     }
 
     func chooseFolders() {
@@ -338,7 +414,7 @@ final class AppModel {
         }
         if let index = folders.firstIndex(where: { $0.id == folder.id }) { folders[index] = folder }
         else { folders.append(folder) }
-        queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)))
+        queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)).union(onlineInfo.keys))
         if queue.currentID == nil, let id = player.loadedID, queue.trackIDs.contains(id) {
             queue.restoreCurrent(id)
         }
@@ -376,7 +452,7 @@ final class AppModel {
         }
         if let url = scopedURLs.removeValue(forKey: folder.id) { url.stopAccessingSecurityScopedResource() }
         unavailableFolders.remove(folder.id)
-        queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)))
+        queue.retain(Set(tracks.map(\.id)).union(openedTracks.map(\.id)).union(onlineInfo.keys))
         syncUpcoming(); configureWatcher()
         if queue.currentID == nil { player.stop(); lyrics.clear() }
         if selectedFolderID == folder.id { navigate(.songs) }
@@ -392,13 +468,27 @@ final class AppModel {
 
     private func loadCurrent() {
         guard let track = currentTrack else { return }
+        if let result = onlineInfo[track.id] {
+            loadOnline(result, track: track)
+            return
+        }
+        cancelOnlineLoad()
         do {
             try player.load(track, gain: loudnessGain(track))
             didStartCurrent(); syncUpcoming()
         } catch { self.error = "无法播放「\(track.title)」：\(error.localizedDescription)\n请确认文件仍在原位置，或重新授权音乐文件夹。" }
     }
 
+    /// Stops an in-flight online resolve so a local track can take over cleanly.
+    private func cancelOnlineLoad() {
+        onlineLoadTask?.cancel(); onlineLoadTask = nil
+        if onlineLoadingID != nil { onlineLoadingID = nil; onlineStatus = nil }
+        if !onlineActiveInfo.isEmpty { onlineActiveInfo.removeAll() }
+        onlineScriptID = nil
+    }
+
     func togglePlayback() {
+        guard onlineLoadingID == nil else { return }
         if player.isPlaying { player.pause() }
         else if player.loadedID != nil {
             do { try player.play() } catch { self.error = error.localizedDescription }
@@ -421,6 +511,11 @@ final class AppModel {
                 return
             }
             guard let track = currentTrack else { skipped.append("未知曲目"); continue }
+            if onlineInfo[track.id] != nil {
+                loadCurrent()
+                return
+            }
+            cancelOnlineLoad()
             do {
                 try player.load(track, gain: loudnessGain(track))
                 didStartCurrent(); syncUpcoming()
@@ -446,6 +541,7 @@ final class AppModel {
     func setVolume(_ value: Float) { volume = value.isFinite ? min(1, max(0, value)) : 0.7; player.setVolume(volume); saveDeviceProfile(); scheduleSave() }
     func toggleFavorite(_ track: Track) {
         if !favorites.insert(track.id).inserted { favorites.remove(track.id) }
+        notice = favorites.contains(track.id) ? "已收藏「\(track.title)」。" : "已取消收藏「\(track.title)」。"
         scheduleSave()
     }
     func toggleShuffle() { queue.toggleShuffle(); syncUpcoming(); scheduleSave(); remote?.update() }
@@ -529,6 +625,7 @@ final class AppModel {
         state.onlineLyrics = onlineLyrics; state.lyricsOffsets = lyricsOffsets
         state.hotKeys = hotKeys; state.hotKeysEnabled = hotKeysEnabled
         state.playlists = playlists; state.preferences = preferences; state.loudnessRecords = loudnessRecords
+        state.onlineResults = referencedTrackIDs.compactMap { onlineInfo[$0] }.sorted { $0.id < $1.id }
         let store = store
         let snapshot = state
         if synchronously {
@@ -566,6 +663,16 @@ final class AppModel {
     static func isInside(_ file: URL, folder: URL) -> Bool {
         file.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/")
     }
+
+    /// Synthetic URL keeps online tracks in the same id space as local ones
+    /// without pretending they are files on disk.
+    static func onlineTrack(from result: OnlineSearchResult) -> Track {
+        let safeID = result.sourceID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? result.sourceID
+        let url = URL(string: "https://online.vsound.invalid/\(result.platform)/\(safeID)")!
+        return Track(url: url, folderID: openedFolderID, title: result.title, artist: result.artist,
+                     album: result.album, duration: result.duration)
+    }
+    static func onlineTrackID(for result: OnlineSearchResult) -> String { onlineTrack(from: result).id }
 }
 
 @MainActor

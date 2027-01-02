@@ -51,6 +51,40 @@ final class AudioTests: XCTestCase {
     }
 
     @MainActor
+    func testRemotePlaybackCompletesAndNotifiesQueue() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("remote.wav")
+        try makeTone(at: url)
+        let player = AudioPlayer()
+        defer { player.stop(); try? FileManager.default.removeItem(at: directory) }
+        player.setVolume(0)
+        let track = Track(url: url, folderID: UUID(), title: "Remote lifecycle test")
+        let ended = expectation(description: "Remote playback reaches the real audio end")
+        player.onEnded = { ended.fulfill() }
+        player.loadRemote(track, from: url)
+        await fulfillment(of: [ended], timeout: 3)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.position, player.duration, accuracy: 0.05)
+    }
+
+    @MainActor
+    func testRemoteLoadWaitsUntilReady() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("remote-ready.wav")
+        try makeTone(at: url)
+        let player = AudioPlayer()
+        defer { player.stop(); try? FileManager.default.removeItem(at: directory) }
+        player.setVolume(0)
+        let track = Track(url: URL(string: "https://online.vsound.invalid/tx/ready")!, folderID: UUID(), title: "Remote ready test")
+        try await player.loadRemoteAndWait(track, from: url, timeout: 3)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.loadedID, track.id)
+        XCTAssertFalse(player.isBuffering)
+    }
+
+    @MainActor
     func testMissingAudioFailsWithoutLeavingAPlayingState() throws {
         let player = AudioPlayer()
         let missing = Track(url: URL(fileURLWithPath: "/nonexistent-vsound-test.wav"), folderID: UUID(), title: "Missing")

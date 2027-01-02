@@ -111,7 +111,7 @@ private struct EQCurve: View {
             var baseline = Path()
             baseline.move(to: CGPoint(x: 0, y: size.height / 2))
             baseline.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-            context.stroke(baseline, with: .color(.white.opacity(0.08)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            context.stroke(baseline, with: .color(Theme.line), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
             guard gains.count > 1 else { return }
             let points = gains.enumerated().map { index, gain in
                 CGPoint(x: size.width * Double(index) / Double(gains.count - 1), y: size.height * (0.5 - Double(gain) / 30))
